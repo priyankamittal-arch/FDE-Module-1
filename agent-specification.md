@@ -151,7 +151,7 @@ To operationalize "retrieve the minimum necessary," each workflow step accesses 
 | Workflow Step | Required Fields | Source | Purpose |
 |---|---|---|---|
 | **Patient Check-in** | Patient ID, Name, DOB, Appointment ID, Appointment date/time, Scheduled provider, Visit location | athenahealth | Verify patient identity, confirm appointment details |
-| **Step 1: Eligibility** | Patient ID, Insurance ID, Group number, Plan type, Member DOB, Service date (visit date) | athenahealth (patient record) + Eligibility tool (via approved API) | Query eligibility; record response |
+| **Step 1: Eligibility** | Patient ID, Insurance ID, Group number, Member DOB, Service date (visit date) | athenahealth (patient record) + Eligibility tool (via approved API) | Query eligibility; record response |
 | **Step 2: Questionnaire** | Patient ID, Appointment ID, Form identifier, Completion timestamp | Pre-visit form system (approved channel) | Track form sent/received; retrieve responses for clinical review only |
 | **Step 3: PA Check** | Procedure code/CPT, Authorization ID (if on file), Service date range, Provider NPI, Facility identifier | athenahealth (appointment/procedure record) + PA system (approved source) | Retrieve authorization status and validity dates |
 | **Step 4: Reason-for-Visit** | Patient-stated reason (verbatim), Appointment reason (if populated) | athenahealth (appointment notes) or patient-provided via form | Preserve statement without modification for clinician review |
