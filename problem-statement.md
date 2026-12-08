@@ -53,7 +53,7 @@ Four front-desk staff handle about 45 visits each per day.
 
 Missed or late intake items, especially expired prior authorizations and unreviewed medication changes, are discovered during the visit and create avoidable administrative work and delays.
 
-Intake runs at capacity, and the two failures physicians waste their time to find issue (expired prior auth, unreviewed medication change are the checks most easily deferred when staff are busy). 
+Hypothesis: PA and medication checks are the items most often deferred under load. Test: tag missed items by task type during the 10-day baseline (C-7). 
 
 These failures cause denied claims, rescheduled procedures, and visit delays. 
 
@@ -78,11 +78,12 @@ Establish a baseline during 10 representative practice weekdays, including 5 wee
 | Measure | Baseline method | Proposed pilot target |
 |---|---|---|
 | Visits where a missed intake item is first discovered during the appointment (track expired/missing PA and unreviewed medication changes separately) | Weekly review of visit records and staff/physician reports using an agreed definition and denominator | Reduce the combined rate by at least 50% from baseline without increasing missed items in any subgroup |
+| Denied claims or rescheduled procedures attributable to expired PA | Billing records review for the 10-day baseline period, categorized by root cause | Establish baseline; pilot must show measurable reduction |
 | Scheduled-procedure visits with PA status verified or explicitly escalated 2 business days before the visit | Timestamped work-item audit; report verified, escalated, and unresolved separately | At least 95% have verified status or a documented human-owned escalation by the deadline |
 | Visits with eligibility status checked before 12:00 local time on the visit day | Eligibility-tool response and appointment timestamps | At least 98% checked, with unavailable/ambiguous results reported as exceptions, not verified |
 | Front-desk minutes spent on the six intake activities per visit | Time sample across 10 representative shifts, 5 at each location | Set a numeric target after the baseline time study; until then the pilot must not report a target as met |
 | Stated visit reasons delivered to the designated human queue unmodified | Compare captured and queued text plus delivery/acknowledgement logs | 100% delivered unmodified; no reason is marked reviewed without a human action |
-| Agent clinical decisions or clinical-record changes | Weekly audit of workflow actions and access logs | Zero |
+| Agent clinical decisions or clinical-record changes | Weekly audit of workflow actions and access logs | 0 agent outputs that assign urgency, category, or clinical significance, measured on the C-9 weekly sample of 30 completed and 30 unresolved items |
 | Exception handoff quality | Human reviewers label sampled escalations actionable / not actionable and record reason | Agree threshold after baseline; report volume and precision together |
 | PHI or access-control incidents attributable to the workflow | Incident and audit-log review | Zero; any incident pauses the affected workflow pending review |
 

@@ -11,21 +11,47 @@ A six-physician family medicine practice across two locations needs reliable, pe
 
 **Initial design:** Deterministic workflow service (no generative model) using approved system interfaces only. PHI is not sent to external AI services.
 
+## Pilot (MVP) Scope
+
+**What's IN the pilot (2-week, 1-location proof-of-concept):**
+- ✅ All 6 intake checks (eligibility, PA, questionnaire, reason-for-visit, medication, allergy)
+- ✅ Core state machine (PENDING → IN_PROGRESS → VERIFIED/EXCEPTION → ESCALATED → RESOLVED → CLOSED)
+- ✅ Basic role-based escalation (3 hard-coded queues: Front-desk, Clinician/Nurse, Practice Manager)
+- ✅ Deterministic rules only (no ML, no fuzzy logic, no clinical judgment)
+- ✅ Core audit trail (state transitions logged)
+- ✅ Simple retry logic (2 retries at 30s and 120s backoff)
+
+**What's DEFERRED (Phase 2+, production):**
+- ❌ Circuit breaker pattern (use simple retry in MVP)
+- ❌ Dynamic queue assignment (use task_type → queue mapping)
+- ❌ Kill-switch automation (manual stop acceptable for pilot)
+- ❌ Advanced monitoring & alerting (manual review acceptable for pilot)
+- ❌ Production compliance (HIPAA, formal access control, retention policy)
+- ❌ Patient communications (staff-to-staff only in pilot)
+
+**See [DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md) for full Phase 2+ roadmap.**
+
 ## Deliverables
 
-| File | Purpose |
-|---|---|
-| [problem-statement.md](./problem-statement.md) | Scenario, workload framing, and success metrics |
-| [delegation-analysis.md](./delegation-analysis.md) | Roles, task allocation, and what agents can/cannot do |
-| [agent-specification.md](./agent-specification.md) | Workflow design, decision rules, state machines, escalation logic, and integration details |
-| [validation-design.md](./validation-design.md) | Validation approach, success metrics measurement, and rollout plan |
-| [assumptions-unknowns.md](./assumptions-unknowns.md) | Assumptions, unknowns, vendor approvals, and discovery plan |
-| [integration-spec-template.md](./integration-spec-template.md) | Required integration contract structure |
-| [integration-athenahealth.md](./integration-athenahealth.md) | athenahealth interface contract |
-| [integration-eligibility-tool.md](./integration-eligibility-tool.md) | Eligibility tool interface contract |
-| [integration-pa-system.md](./integration-pa-system.md) | PA system interface contract |
-| [integration-previsit-form.md](./integration-previsit-form.md) | Pre-visit form interface contract |
-| [integration-work-queue.md](./integration-work-queue.md) | Work queue interface contract |
+### For Building the Pilot (MVP)
+- **[agent-specification.md](./agent-specification.md)** — Pilot workflow spec (entities, state machine, rules, integrations)
+- **[assumptions-unknowns.md](./assumptions-unknowns.md)** — MVP decisions table (all concrete values, blockers status, Phase 2 roadmap)
+- **[problem-statement.md](./problem-statement.md)** — Scenario, workload, pilot success metrics
+- **[delegation-analysis.md](./delegation-analysis.md)** — Roles, task allocation, escalation paths
+- **[validation-design.md](./validation-design.md)** — Pilot test scenarios (36 cases: happy path + edges + failures)
+
+### Integration Contracts (MVP + Reference)
+- **[integration-athenahealth.md](./integration-athenahealth.md)** — athenahealth API (MVP: read-only)
+- **[integration-eligibility-tool.md](./integration-eligibility-tool.md)** — Eligibility tool API
+- **[integration-pa-system.md](./integration-pa-system.md)** — PA system API
+- **[integration-previsit-form.md](./integration-previsit-form.md)** — Pre-visit form API
+- **[integration-work-queue.md](./integration-work-queue.md)** — Work queue API
+- **[integration-spec-template.md](./integration-spec-template.md)** — Template for new integrations
+
+### Reference & Planning
+- **[DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md)** — All Phase 2+ features (why deferred, implementation details, roadmap)
+- **[FULL-SPECIFICATION.md](./FULL-SPECIFICATION.md)** — Complete system design (reference only; includes all features MVP + deferred)
+- **[INDEX.md](./INDEX.md)** — Navigation guide (start here if new to this spec)
 
 ## Design Boundary
 
@@ -57,17 +83,16 @@ The workflow coordinates six intake checks for each visit:
 
 Each check produces a verified status or routes to an authorized human. Exceptions never auto-close.
 
-**See [agent-specification.md](./agent-specification.md) for:**
-- Detailed workflow steps and state machine
-- Decision rules for each step
-- Escalation paths and when each step routes to a human
-- Data minimization details (which fields are retrieved from which systems)
-- Integration architecture and system handoff points
+**To build the pilot, read in order:**
+1. [agent-specification.md](./agent-specification.md) — Workflow design, entities, state machine, rules
+2. [assumptions-unknowns.md](./assumptions-unknowns.md) — MVP decisions table (all [TODO] markers resolved with concrete values)
+3. [delegation-analysis.md](./delegation-analysis.md) — Roles, escalation, task allocation
+4. [validation-design.md](./validation-design.md) — Test scenarios
+5. Integration specs — External system contracts
 
-**See [delegation-analysis.md](./delegation-analysis.md) for:**
-- Task allocation (what agents do, what humans retain)
-- Role-based task queue ownership
-- Stop conditions and escalation principles
+**All [TODO] markers resolved:** See [assumptions-unknowns.md](./assumptions-unknowns.md) § MVP Scope Decision Summary for concrete values (timeouts, retries, SLAs, thresholds).
+
+**Phase 2+ planning:** See [DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md) for what's NOT in pilot and why.
 
 ## Success Metrics
 
@@ -97,4 +122,68 @@ Each check produces a verified status or routes to an authorized human. Exceptio
 
 ---
 
-**Before production:** HIPAA, state medical-records requirements, vendor approvals, role ownership, SLAs, retention periods, and fallback procedures must be documented and approved. See [assumptions-unknowns.md](./assumptions-unknowns.md).
+## 📍 Navigation Guide
+
+### For Builders (Start Here)
+
+**Read in this order:**
+
+1. **[agent-specification.md](./agent-specification.md)** — Main spec
+   - Entities (VisitIntake, WorkItem, QueueAssignment, etc.)
+   - State machine (7 states, full transitions)
+   - Decision rules for all 6 intake checks
+   - Integration architecture
+
+2. **[assumptions-unknowns.md](./assumptions-unknowns.md)** § MVP Scope Decision Summary
+   - **ALL [TODO] MARKERS ARE RESOLVED HERE** ← Check this if you see [TODO] in agent-spec
+   - Concrete values: timeouts (C-1=10s), retries (C-2=2x), SLAs (C-5=15min), etc.
+   - Status: ✅ RESOLVED (build it), 🟠 REQUIRED FOR PILOT (must approve first), 🔴 BLOCKS PRODUCTION (pilot uses workaround)
+
+3. **[delegation-analysis.md](./delegation-analysis.md)** — Roles & responsibilities
+   - What agent does (check eligibility, track status, compare data)
+   - What humans do (resolve exceptions, make decisions)
+   - Escalation paths (who owns what)
+
+4. **[validation-design.md](./validation-design.md)** — Test plan
+   - 36 MVP scenarios (happy path + edge cases + failures)
+   - Expected outcomes (testable, concrete)
+
+5. **Integration Specs** — External APIs
+   - [athenahealth](./integration-athenahealth.md) | [Eligibility](./integration-eligibility-tool.md) | [PA](./integration-pa-system.md) | [Forms](./integration-previsit-form.md) | [Queue](./integration-work-queue.md)
+
+**TL;DR:** Read agent-spec + assumptions-unknowns (MVP section) + delegation-analysis. Those three have everything needed to build.
+
+### For Phase 2+ Planning
+
+- **[DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md)** — All Phase 2+ features (why deferred, implementation details, roadmap)
+- **[FULL-SPECIFICATION.md](./FULL-SPECIFICATION.md)** — Complete design reference (original agent-spec; includes all features)
+
+### Quick Lookup
+
+| Question | Answer |
+|---|---|
+| "I see [TODO] in agent-spec. What do I do?" | Go to [assumptions-unknowns.md](./assumptions-unknowns.md) § MVP Scope Decision Summary |
+| "What's the state machine?" | [agent-specification.md](./agent-specification.md) § Work Item State Machine |
+| "What are all the intake checks?" | [agent-specification.md](./agent-specification.md) § Workflow Steps (Steps 0-6) |
+| "What's deferred and why?" | [DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md) |
+| "What are numeric values (timeouts, SLAs)?" | [assumptions-unknowns.md](./assumptions-unknowns.md) § MVP Scope Decision Summary (C-1 to C-11) |
+| "What do I need approved before pilot?" | [assumptions-unknowns.md](./assumptions-unknowns.md) § MVP Scope Decision Summary (🟠 REQUIRED rows) |
+| "Should I build feature X?" | Check [assumptions-unknowns.md](./assumptions-unknowns.md) — if ✅ RESOLVED or 🟠 REQUIRED, yes; if DEFERRED, no |
+
+### Document Overview
+
+| File | Purpose | Read First? |
+|---|---|---|
+| README.md | Overview, scope, guide (this file) | ✅ Always |
+| agent-specification.md | Main spec: entities, state machine, rules | ✅ Yes (#1) |
+| assumptions-unknowns.md | MVP decisions, blockers, [TODO] resolutions | ✅ Yes (#2) |
+| delegation-analysis.md | Roles, task allocation, escalation | ✅ Yes (#3) |
+| validation-design.md | Test plan, scenarios, success criteria | ✅ Yes (#4) |
+| integration-*.md | External system API contracts | Yes (#5) |
+| problem-statement.md | Context, scenario, baseline (optional) | Optional |
+| DEFERRED-PHASE2.md | Phase 2+ features & roadmap | Only for Phase 2 planning |
+| FULL-SPECIFICATION.md | Complete design (reference only) | Reference only |
+
+---
+
+**Before production deployment:** HIPAA compliance, formal access control, retention policy, production hosting, incident response procedures must be approved. See [assumptions-unknowns.md](./assumptions-unknowns.md) § Production Blockers and [DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md).

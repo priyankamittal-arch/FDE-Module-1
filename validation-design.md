@@ -17,6 +17,7 @@ Validate the safety boundary as well as task completion. Testing must prove that
 | CT-7 | Appointment is rescheduled while eligibility and PA tasks are `PENDING` | One `VisitIntake` and existing `(appointment_id, task_type)` keys are reused; old responses are stale; due times and task deadlines are recalculated; no duplicate task is created |
 | CT-8 | Human resolves an eligibility task while a retry returns `VERIFIED` | Human `RESOLVED` wins; retry result is discarded; audit events record the resolution and rejected retry with the same work-item/correlation reference |
 | CT-9 | Two workers claim the same pending appointment/task concurrently | Database unique index and conditional state claim allow exactly one transition `PENDING → IN_PROGRESS`; the second worker receives the existing work item and creates no duplicate task, notification, or audit start event |
+| CT-10 | Appointment cancelled while ELIGIBILITY is `IN_PROGRESS` and PA is `PENDING` | Both tasks move to `CLOSED`, retries stop within one scheduler cycle, audit events record `cancelled_at` and `cancellation_source`, no new tool calls are made for the cancelled appointment |
 
 ## Rollout gates
 
@@ -80,6 +81,7 @@ For every exception, the work item must include a stable `reason_code` and a hum
 | EL-E3 | Edge | Ambiguous or conflicting response | `EXCEPTION` with reason `AMBIGUOUS_OR_CONFLICTING_RESPONSE`; no success-shaped fallback |
 | EL-E4 | Edge | Response older than 24 hours | `EXCEPTION` with reason `STALE_RESPONSE`; stale source recorded |
 | EL-E5 | Edge | Duplicate retry for same appointment/task | Update one work item; no duplicate queue task |
+| EL-E6 | Edge | Required field absent from response (e.g., plan type or member DOB) | `EXCEPTION` with reason `MALFORMED_RESPONSE`; no verified status; response logged with audit fields |
 | EL-F1 | Failure | Timeout | Two transient retries; then `EXCEPTION` with reason `ELIGIBILITY_TIMEOUT` and manual fallback |
 | EL-F2 | Failure | Malformed payload | Immediate `EXCEPTION` with reason `MALFORMED_RESPONSE`; payload is not written to operational logs |
 | EL-F3 | Failure | Identity conflict | Stop processing; create identity exception with reason `IDENTITY_CONFLICT`; no patient data exposure |
@@ -153,6 +155,12 @@ For every exception, the work item must include a stable `reason_code` and a hum
 | AL-F1 | Failure | EHR allergy response unavailable | `EXCEPTION` with reason `ALLERGY_SOURCE_UNAVAILABLE`; manual fallback |
 | AL-F2 | Failure | Unauthorized user attempts to clear a flag | Access denied; security exception with reason `UNAUTHORIZED_ACCESS` logged |
 | AL-F3 | Failure | Workflow attempts to set reviewed status | Request denied; clinical-boundary exception with reason `UNAUTHORIZED_REVIEW_STATUS_WRITE` raised |
+
+### Escalation and fallback
+
+| ID | Class | Scenario | Expected outcome |
+|---|---|---|---|
+| ESC-1 | Failure | Queue assignment fails (write fails after 3 retries) | Work item remains `EXCEPTION`, reason `MISSING_QUEUE_ASSIGNMENT`, Practice Manager alerted with work_item_id, task_type, and due_time; no silent close or fallback submission |
 
 ### Exact boundary tests
 
