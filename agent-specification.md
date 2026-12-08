@@ -2,9 +2,171 @@
 
 ## Purpose and operating mode
 
-The workflow coordinates administrative intake for scheduled visits at two practice locations. It uses deterministic rules and approved interfaces; a language model is not part of the initial workflow. It is not a clinical decision-support system.
+The workflow coordinates administrative intake for scheduled visits at two practice locations. It uses deterministic rules and approved interfaces; a language model is not part of the initial workflow. It is not a clinical decision-support system. `[TODO: U-7/U-10] Production use remains blocked until compliance and hosting approvals are documented.`
 
-For each visit, maintain an intake work item linked to the athenahealth appointment identifier where permitted. Display task status, source, last-checked time, owner, due time, and exception reason. Use the EHR as the clinical system of record; the workflow service is not a second clinical record.
+For each visit, maintain one `VisitIntake` linked to the athenahealth appointment identifier where permitted. The `VisitIntake` aggregates six child `WorkItem` records, one for each applicable task type. Display task status, source, last-checked time, owner, due time, and exception reason. Use the EHR as the clinical system of record; the workflow service is not a second clinical record.
+
+## Core entities
+
+### VisitIntake
+
+| Field | Type | Cardinality / rule |
+|---|---|---|
+| `visit_intake_id` | UUID | Primary key; immutable |
+| `appointment_id` | String | Required; immutable after creation |
+| `location_id` | String | Required; immutable after creation |
+| `visit_date` | Date | Required; ISO 8601 date |
+| `state` | Enum | `PENDING`, `IN_PROGRESS`, `COMPLETE`, or `REQUIRES_ACTION` |
+| `work_items` | Collection of `WorkItem` | One record per applicable task type |
+| `created_at` | Timestamp | Required; ISO 8601 UTC |
+| `updated_at` | Timestamp | Required; ISO 8601 UTC |
+| `created_by` | String | Required actor or service ID |
+| `updated_by` | String | Required actor or service ID |
+
+Each visit has exactly one `VisitIntake`. Cancellation or rescheduling updates or closes the existing visit; it does not create a second `VisitIntake` for the same appointment lifecycle.
+
+### WorkItem
+
+| Field | Type | Cardinality / rule |
+|---|---|---|
+| `work_item_id` | UUID | Primary key; immutable |
+| `visit_intake_id` | UUID | Required foreign key to `VisitIntake.visit_intake_id`; immutable |
+| `appointment_id` | String | Required; immutable after creation |
+| `task_type` | Enum | Required; `ELIGIBILITY`, `QUESTIONNAIRE`, `PRIOR_AUTH`, `REASON_FOR_VISIT`, `MEDICATION`, or `ALLERGY` |
+| `state` | Enum | `PENDING`, `IN_PROGRESS`, `VERIFIED`, `EXCEPTION`, `ESCALATED`, `RESOLVED`, or `CLOSED` |
+| `result_state` | Enum | Nullable; `VERIFIED` or `EXCEPTION` |
+| `reason_code` | String | Required when state is `EXCEPTION` or `ESCALATED`; otherwise nullable |
+| `reason_detail` | String | Required when `reason_code` is present |
+| `source` | String | Required for a tool result; nullable while pending |
+| `checked_at` | Timestamp | Required for a tool result; ISO 8601 UTC |
+| `owner_role` | String | Required after escalation; otherwise nullable |
+| `due_time` | Timestamp | Required after escalation; ISO 8601 UTC |
+| `created_at` | Timestamp | Required; ISO 8601 UTC |
+| `updated_at` | Timestamp | Required; ISO 8601 UTC |
+| `created_by` | String | Required actor or service ID |
+| `updated_by` | String | Required actor or service ID |
+
+The unique key is `(appointment_id, task_type)`. The same key must update the existing `WorkItem` on replay or retry.
+
+## Canonical enums
+
+| Enum | Allowed values |
+|---|---|
+| `WORK_ITEM_STATE` | `PENDING`, `IN_PROGRESS`, `VERIFIED`, `EXCEPTION`, `ESCALATED`, `RESOLVED`, `CLOSED` |
+| `TOOL_RESULT_STATE` | `VERIFIED`, `EXCEPTION` |
+
+Tool result states map directly to work-item states: `VERIFIED` maps to `VERIFIED`; `EXCEPTION` maps to `EXCEPTION`. No tool may return or write another state name.
+
+## Term definitions
+
+| Term | Meaning | Not to confuse with |
+|---|---|---|
+| `TOOL_RESULT_STATE` | A tool's direct output: `VERIFIED` or `EXCEPTION` | Work-item state history |
+| `WORK_ITEM_STATE` | The task lifecycle state: `PENDING`, `IN_PROGRESS`, `VERIFIED`, `EXCEPTION`, `ESCALATED`, `RESOLVED`, or `CLOSED` | Tool output |
+| `reason_code` | A stable catalog code explaining the result or exception | State or queue |
+| `Exception` | A structured entity record linked to a work item | An exception reason or queue name |
+| `QueueAssignment` | A structured routing record naming a role, queue, owner, and due time | A work-item state |
+| `ESCALATED` | A work-item state meaning a queue assignment exists | The queue itself |
+
+## Reason-code catalog
+
+| Reason code | Task type | Resulting state | Human owner | Human action required |
+|---|---|---|---|---|
+| `INACTIVE_PLAN` | `ELIGIBILITY` | `EXCEPTION` | Front-desk eligibility owner | Yes |
+| `PLAN_MISMATCH` | `ELIGIBILITY` | `EXCEPTION` | Front-desk eligibility owner | Yes |
+| `AMBIGUOUS_OR_CONFLICTING_RESPONSE` | `ELIGIBILITY` | `EXCEPTION` | Front-desk eligibility owner | Yes |
+| `STALE_RESPONSE` | `ELIGIBILITY`, `PRIOR_AUTH`, `QUESTIONNAIRE` | `EXCEPTION` | Matching task owner | Yes |
+| `ELIGIBILITY_TIMEOUT` | `ELIGIBILITY` | `EXCEPTION` | Front-desk eligibility owner | Yes |
+| `MALFORMED_RESPONSE` | `ELIGIBILITY`, `QUESTIONNAIRE` | `EXCEPTION` | Matching integration/task owner | Yes |
+| `IDENTITY_CONFLICT` | `ELIGIBILITY`, `QUESTIONNAIRE`, `PRIOR_AUTH`, `REASON_FOR_VISIT`, `MEDICATION`, `ALLERGY` | `EXCEPTION` | Practice identity owner | Yes |
+| `MISSING_AUTHORIZATION` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `AUTHORIZATION_EXPIRED` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `PROCEDURE_MISMATCH` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `DATE_OUTSIDE_VALIDITY` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `UNITS_EXHAUSTED` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `PA_SOURCE_UNAVAILABLE` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `MALFORMED_OR_AMBIGUOUS_STATUS` | `PRIOR_AUTH` | `EXCEPTION` | Front-desk PA owner | Yes |
+| `REQUIRED_ITEM_UNANSWERED` | `QUESTIONNAIRE`, `MEDICATION`, `ALLERGY` | `EXCEPTION` | Matching front-desk or clinical owner | Yes |
+| `CONFLICTING_RESPONSE` | `QUESTIONNAIRE` | `EXCEPTION` | Clinician/Nurse queue | Yes |
+| `CLINICAL_INFORMATION_REQUIRES_REVIEW` | `QUESTIONNAIRE` | `ESCALATED` | Clinician/Nurse queue | Yes |
+| `FORM_CHANNEL_UNAVAILABLE` | `QUESTIONNAIRE` | `EXCEPTION` | Front-desk staff | Yes |
+| `FORM_DELIVERY_UNCONFIRMED` | `QUESTIONNAIRE` | `EXCEPTION` | Front-desk staff | Yes |
+| `REASON_FOR_VISIT_MISSING` | `REASON_FOR_VISIT` | `EXCEPTION` | Front-desk staff | Yes |
+| `TRIAGE_QUEUE_DELIVERY_FAILED` | `REASON_FOR_VISIT` | `ESCALATED` | Clinician/Nurse queue | Yes |
+| `TRIAGE_ACKNOWLEDGEMENT_TIMEOUT` | `REASON_FOR_VISIT` | `ESCALATED` | Clinician/Nurse queue | Yes |
+| `TRIAGE_QUEUE_UNAVAILABLE` | `REASON_FOR_VISIT` | `ESCALATED` | Clinician/Nurse queue | Yes |
+| `MEDICATION_ADDED_OR_REMOVED` | `MEDICATION` | `EXCEPTION` | Authorized medication reconciler | Yes |
+| `MEDICATION_DOSE_OR_FREQUENCY_CHANGED` | `MEDICATION` | `EXCEPTION` | Authorized medication reconciler | Yes |
+| `MEDICATION_START_DATE_CHANGED` | `MEDICATION` | `EXCEPTION` | Authorized medication reconciler | Yes |
+| `AMBIGUOUS_MEDICATION_TEXT` | `MEDICATION` | `EXCEPTION` | Authorized medication reconciler | Yes |
+| `MEDICATION_SOURCE_UNAVAILABLE` | `MEDICATION` | `EXCEPTION` | Authorized medication reconciler | Yes |
+| `UNAUTHORIZED_MEDICATION_WRITE` | `MEDICATION` | `EXCEPTION` | Practice manager and privacy/security | Yes |
+| `NEW_ALLERGY_REPORTED` | `ALLERGY` | `EXCEPTION` | Authorized allergy reconciler | Yes |
+| `ALLERGY_REMOVED_OR_CHANGED` | `ALLERGY` | `EXCEPTION` | Authorized allergy reconciler | Yes |
+| `ALLERGY_CONFLICT` | `ALLERGY` | `EXCEPTION` | Authorized allergy reconciler | Yes |
+| `ALLERGY_SOURCE_UNAVAILABLE` | `ALLERGY` | `EXCEPTION` | Authorized allergy reconciler | Yes |
+| `UNAUTHORIZED_REVIEW_STATUS_WRITE` | `ALLERGY` | `EXCEPTION` | Practice manager and privacy/security | Yes |
+| `UNAUTHORIZED_ACCESS` | Any | `EXCEPTION` | Privacy/security administrator | Yes |
+| `WORKFLOW_UNAVAILABLE` | Any | `EXCEPTION` | Integration administrator | Yes |
+| `MISSING_QUEUE_ASSIGNMENT` | Any | `EXCEPTION` | Practice manager | Yes |
+
+### Exception
+
+| Field | Type | Cardinality / rule |
+|---|---|---|
+| `exception_id` | UUID | Primary key; immutable |
+| `work_item_id` | UUID | Required foreign key to `WorkItem.work_item_id` |
+| `reason_code` | Enum | Required; listed in the reason-code catalog |
+| `reason_detail` | String | Required; human-readable |
+| `source` | String | Required; integration or workflow component |
+| `created_at` | Timestamp | Required; ISO 8601 UTC |
+| `created_by` | String | Required actor or service ID |
+| `resolved_at` | Timestamp | Nullable; ISO 8601 UTC |
+| `resolved_by` | String | Nullable authorized actor ID |
+
+An `Exception` is a separate record, not a work-item state or queue name.
+
+### QueueAssignment
+
+| Field | Type | Cardinality / rule |
+|---|---|---|
+| `queue_assignment_id` | UUID | Primary key; immutable |
+| `work_item_id` | UUID | Required foreign key to `WorkItem.work_item_id` |
+| `role_name` | String | Required; from the role registry |
+| `queue_name` | String | Required; exactly one queue per role |
+| `due_time` | Timestamp | Required; ISO 8601 UTC |
+| `priority` | Integer | Required; approved positive integer |
+| `assigned_at` | Timestamp | Required; ISO 8601 UTC |
+| `assigned_by` | String | Required actor or service ID |
+| `acknowledged_at` | Timestamp | Nullable; ISO 8601 UTC |
+
+### ComparisonResult
+
+| Field | Type | Cardinality / rule |
+|---|---|---|
+| `comparison_result_id` | UUID | Primary key; immutable |
+| `work_item_id` | UUID | Required foreign key to `WorkItem.work_item_id` |
+| `task_type` | Enum | `MEDICATION` or `ALLERGY` |
+| `ehr_reference` | String | Required reference; no full duplicate clinical record |
+| `reported_reference` | String | Required reference to the submitted questionnaire response |
+| `differences` | Collection | Required; field, EHR value reference, reported value reference, difference type |
+| `created_at` | Timestamp | Required; ISO 8601 UTC |
+| `created_by` | String | Required service or actor ID |
+
+### AuditEvent
+
+| Field | Type | Cardinality / rule |
+|---|---|---|
+| `audit_event_id` | UUID | Primary key; immutable |
+| `visit_intake_id` | UUID | Required foreign key to `VisitIntake.visit_intake_id` |
+| `work_item_id` | UUID | Nullable foreign key to `WorkItem.work_item_id` |
+| `actor_id` | String | Required; actor or service identity |
+| `event_type` | Enum | Required; approved lifecycle/action type |
+| `event_time` | Timestamp | Required; ISO 8601 UTC |
+| `action` | String | Required |
+| `result` | String | Required |
+| `source_system` | String | Required |
+| `correlation_id` | UUID | Required; immutable per operation |
 
 ## Roles
 
@@ -15,27 +177,83 @@ For each visit, maintain an intake work item linked to the athenahealth appointm
 - **Privacy/security administrator:** Approve access, vendor, retention, incident, and compliance controls.
 - **Integration administrator:** Maintain approved system credentials and monitor interface health.
 
-Use role-based access and least privilege. Exact roles and permissions must be approved by the practice before configuration.
+Use role-based access and least privilege. Exact roles and permissions must be approved by the practice before configuration. `[TODO: U-9]`
+
+## Role and queue registry
+
+| Role name | Queue name | Owned task types | Backup |
+|---|---|---|---|
+| Front-desk staff | `FRONT_DESK_INTAKE_QUEUE` | `ELIGIBILITY`, `QUESTIONNAIRE`, `PRIOR_AUTH`, `REASON_FOR_VISIT`, `MEDICATION`, and `ALLERGY` routing | Practice manager |
+| Clinician/Nurse | `CLINICAL_REVIEW_QUEUE` | Clinical review and clinical-record action for `QUESTIONNAIRE`, `MEDICATION`, `ALLERGY`, and `REASON_FOR_VISIT` | Designated attending physician |
+| Practice manager | `PRACTICE_MANAGER_QUEUE` | Unknown ownership and overdue escalations | Privacy/security administrator for incidents |
+
+`[TODO: U-4/U-9]` The role names, queue names, exact users, operating hours, and backup recipients must be approved by the practice before configuration.
+
+## Processing triggers and deadlines
+
+| Trigger / deadline | Concrete rule | Result |
+|---|---|---|
+| Appointment created | Process when `appointment_created` is received if visit date is within 30 calendar days | Create `VisitIntake` and applicable child `WorkItem` records |
+| Appointment rescheduled | Process the `appointment_rescheduled` event; keep the same `visit_intake_id` and appointment/task keys | Recalculate due times and invalidate stale task responses |
+| Appointment cancelled | Process the `appointment_cancelled` event | Cancel open child tasks; do not send a new patient form or start retries |
+| Sweep | Run every 15 minutes for appointments within 30 calendar days | Recover missed events and start eligible pending tasks once |
+| Eligibility deadline | `[TODO: U-1/U-2]` Complete status or human-owned escalation by 12:00 local time on the visit day | Run eligibility no later than 11:30 local time and run a deadline sweep at 12:00 |
+| PA deadline | `[TODO: U-3]` Complete status or human-owned escalation by 12:00 local time on the second practice business day before the visit | Run a PA deadline sweep every 15 minutes until 12:00; at that cutoff, keep unresolved items open and escalate to the practice manager |
+
+The PA deadline table entry must use practice-approved business-calendar rules. Until those rules are approved, PA tasks remain `[TODO: U-3]` and no PA result may be marked verified.
+
+## Exception deadlines
+
+| Exception type | `due_time` source | When overdue |
+|---|---|---|
+| `ELIGIBILITY` | 12:00 local time on the visit day | Alert the Practice Manager and keep the task open; never auto-close |
+| `PRIOR_AUTH` | 12:00 local time on the second practice business day before the visit | Alert the Practice Manager and keep the task open; never auto-close or submit PA |
+| `REASON_FOR_VISIT` | 15 minutes after queue delivery or missed acknowledgement | Alert the configured backup and Practice Manager; keep the task open |
+| `QUESTIONNAIRE` | 12:00 local time on the visit day | Alert the Practice Manager and preserve the front-desk fallback |
+| `MEDICATION` | 12:00 local time on the visit day | Alert the Practice Manager and leave the clinical review task open |
+| `ALLERGY` | 12:00 local time on the visit day | Alert the Practice Manager and leave the clinical review task open |
+
+Every overdue alert must include `work_item_id`, `task_type`, `due_time`, `reason_code`, owner role, and a link/reference to the affected visit. Missing `due_time` or owner is itself `MISSING_QUEUE_ASSIGNMENT` and routes to the Practice Manager.
+
+## Override policy
+
+| Actor role | Permitted action | Required reason / prerequisite | Audit event |
+|---|---|---|---|
+| Front-desk staff | Resolve or re-run administrative `ELIGIBILITY`, `PRIOR_AUTH`, and questionnaire delivery/status exceptions | Required human disposition and evidence reference | `OVERRIDE_RESOLVED`, actor ID, reason code, reason detail, disposition, timestamp |
+| Clinician/Nurse | Resolve `REASON_FOR_VISIT`, `QUESTIONNAIRE`, `MEDICATION`, or `ALLERGY` clinical-review exceptions | Authorized clinical actor and documented clinical disposition | `CLINICAL_RESOLUTION`, actor ID, disposition, timestamp, clinical system reference |
+| Practice manager | Reassign queue ownership or close an operational exception after approved fallback | Approved fallback record and named approver | `QUEUE_REASSIGNED` or `OPERATIONAL_OVERRIDE`, approver ID, reason, timestamp |
+| Integration administrator | Re-run a failed integration check | Integration incident reference and no active human resolution | `CHECK_RERUN`, actor ID, incident ID, retry reason, timestamp |
+
+No role may change `VERIFIED` to `EXCEPTION` or `RESOLVED`, and no override may bypass the audit event. A retry may not overwrite an existing `RESOLVED` disposition. Reversing a `RESOLVED` disposition requires Practice Manager approval plus Clinician/Nurse approval when the item is clinical.
 
 ## Workflow
 
-The workflow is implemented as a coordinator plus six independent tools. The coordinator must invoke only the tool corresponding to the active intake step and must not let one tool perform another step's function.
+The workflow is implemented as one `VisitIntake` containing six independent task `WorkItem` records. The coordinator must invoke only the tool corresponding to the active intake task and must not let one tool perform another task's function.
 
 | Tool | Autonomous responsibility | Input | Output | Prohibited action |
 |---|---|---|---|---|
-| `EligibilityVerificationTool` | Query one approved eligibility source and classify the response | Appointment ID, member ID, group number, plan type, member DOB, service date | `verified` or `exception` with source, checked time, and reason code | No coverage guarantee or clinical action |
-| `QuestionnaireTool` | Send or inspect one approved form and record completion state | Patient ID, appointment ID, form ID | Sent/received timestamps or `exception` with reason code | No answer scoring, summarization, or clinical interpretation |
-| `PriorAuthorizationTool` | Retrieve and compare PA status for an identified procedure | Procedure/CPT, authorization ID, service date range, provider NPI, facility ID | `verified` or `exception` with source, checked time, and reason code | No PA submission or approved-status inference |
-| `ReasonForVisitTool` | Preserve and route one stated reason exactly | Patient/appointment reference and verbatim reason text | Delivery/acknowledgement state or `exception` with reason code | No urgency, category, or clinical triage assignment |
-| `MedicationComparisonTool` | Compare patient-reported medication fields with the EHR active medication list | Patient ID, appointment ID, reported medication fields | Field-level comparison or `exception` with reason code | No EHR write or clinical-significance decision |
-| `AllergyComparisonTool` | Compare patient-reported allergy fields with the EHR allergy list | Patient ID, appointment ID, reported allergy fields | Field-level comparison or `exception` with reason code | No flag resolution, reviewed-status write, or reinterpretation |
+| `EligibilityVerificationTool` | Query one approved eligibility source and classify the response | Appointment ID, member ID, group number, plan type, member DOB, service date | `VERIFIED` or `EXCEPTION` with source, checked time, and reason code | No coverage guarantee or clinical action |
+| `QuestionnaireTool` | Dispatch an approved form, check sent/received/completion status, and return submitted responses as unread references | Patient ID, appointment ID, form ID, approved template ID, approved channel ID | Sent/received timestamps, required-item completion, or `EXCEPTION` with reason code | No answer scoring, summarization, clinical interpretation, or unapproved patient communication |
+| `PriorAuthorizationTool` | Retrieve and compare PA status for an identified procedure | Procedure/CPT, authorization ID, service date range, provider NPI, facility ID | `VERIFIED` or `EXCEPTION` with source, checked time, and reason code | No PA submission or approved-status inference |
+| `ReasonForVisitTool` | Preserve and route one stated reason exactly | Patient/appointment reference and verbatim reason text | Delivery/acknowledgement state or `EXCEPTION` with reason code | No urgency, category, or clinical triage assignment |
+| `MedicationComparisonTool` | Compare patient-reported medication fields with the EHR active medication list | Patient ID, appointment ID, reported medication fields | Field-level comparison or `EXCEPTION` with reason code | No EHR write or clinical-significance decision |
+| `AllergyComparisonTool` | Compare patient-reported allergy fields with the EHR allergy list | Patient ID, appointment ID, reported allergy fields | Field-level comparison or `EXCEPTION` with reason code | No flag resolution, reviewed-status write, or reinterpretation |
 
-Each tool returns a structured result containing `work_item_id`, `task_type`, `result_state`, `source`, `checked_at`, `reason_code`, `reason_detail`, and `correlation_id`. The coordinator applies the canonical work-item state machine; a tool must not directly change work-item state, create a clinical record, or communicate with a patient.
+Each tool returns a structured result containing `work_item_id`, `task_type`, `result_state`, `source`, `checked_at`, `reason_code`, `reason_detail`, and `correlation_id`. The coordinator applies the canonical work-item state machine; a tool must not directly change work-item state or create a clinical record.
 
-1. **Identify an upcoming visit.** Retrieve only approved appointment fields. Match using the practice-approved identifiers. If the match is not exact or fields conflict, do not access or modify a record; create an exception for staff.
-2. **Create or update one work item.** Use a stable appointment ID plus task type as the idempotency key. A replay or retry updates the same item rather than creating duplicate work.
+`QuestionnaireTool` has two explicitly separated operations:
+
+| Operation | Permission required | Allowed behavior | Result |
+|---|---|---|---|
+| `dispatch_form` | Approved template, approved channel, patient communication authorization | Send the exact approved form template once per idempotency key | Delivery confirmation, sent timestamp, or `EXCEPTION` |
+| `get_status` | Read permission for the approved form system | Read sent/received status and required-item completion; forward every submitted response as an unread reference | Sent/received timestamps, unread response reference, or `EXCEPTION` |
+
+The `dispatch_form` operation must not interpret, summarize, or read clinical answers. The `get_status` operation must not send a patient message.
+
+1. **Identify an upcoming visit.** Retrieve only approved appointment fields. Resolve identity using D-7. Require exactly one candidate with exact equality on `patient_id`, `date_of_birth`, and `appointment_id`. A missing field, zero matches, or a second candidate patient produces `IDENTITY_CONFLICT`; stop all tool calls and create an identity exception for staff.
+2. **Create or update a task work item.** Use the stable unique key `(appointment_id, task_type)` beneath the one `VisitIntake`. A replay or retry updates the existing child item rather than creating duplicate work.
 3. **Invoke eligibility verification.** Call `EligibilityVerificationTool` only for the eligibility task and apply D-1 to the returned result.
-4. **Invoke questionnaire processing.** Call `QuestionnaireTool` only for sent/received status and field-preserving routing. Clinical answers remain inaccessible to this tool unless authorization is separately approved.
+4. **Invoke questionnaire processing.** Call `QuestionnaireTool.dispatch_form` only when form dispatch is approved; then call `QuestionnaireTool.get_status` for sent/received status and required-item completion. Forward every submitted response as an unread reference to the Clinician/Nurse queue. Neither operation may interpret or classify clinical answers.
 5. **Invoke prior-authorization processing.** Call `PriorAuthorizationTool` only for scheduled procedures and apply D-2 to the returned result.
 6. **Invoke reason preservation and routing.** Call `ReasonForVisitTool` and deliver the unchanged text to the designated human queue.
 7. **Invoke medication comparison.** Call `MedicationComparisonTool` and present only an unreviewed field-level comparison.
@@ -44,22 +262,68 @@ Each tool returns a structured result containing `work_item_id`, `task_type`, `r
 
 ## Decision rules
 
-| ID | Rule |
-|---|---|
-| D-1 | Eligibility is `VERIFIED` only when the approved tool returns an active result matching one approved plan and effective-date criterion, and the response is no more than 24 hours old. Every other result is `EXCEPTION`, including timeout, missing response, stale response, plan mismatch, and ambiguity. |
-| D-2 | A PA is `VERIFIED` only when the authoritative record matches one approved procedure mapping, the planned service date, and required units. Missing, expired, mismatched, exhausted, stale, or ambiguous information becomes `EXCEPTION` and creates a human-owned task. Draft assembly is prohibited unless the practice documents and approves it; submission is always prohibited. |
-| D-3 | Every stated reason is delivered verbatim to the human triage queue. The agent assigns no urgency or clinical category. If delivery cannot be confirmed, keep the task open and alert the configured backup. |
-| D-4 | Any non-empty medication or allergy difference, unanswered required item, or conflict becomes `EXCEPTION`. Only an authorized human can resolve it or update the EHR. |
-| D-5 | An API timeout/error, invalid response, identity mismatch, missing owner, or uncertain state produces `EXCEPTION`, not a success-shaped fallback. The workflow retries each transient integration failure twice at 30 and 120 seconds, then escalates. |
-| D-6 | Patient communications are limited to approved templates and channels. Free-text replies, symptom-related content, or an unknown intent are not interpreted; route to a human and use a holding message only if the practice has approved its exact wording and use. |
+| ID | Delegation label | Rule |
+|---|---|---|
+| D-1 | `[AGENT_AND_REVIEW]` | `[TODO: U-1/U-2/U-12]` Eligibility is `VERIFIED` only when the approved tool returns an active result matching one approved plan and effective-date criterion, and the response is no more than 24 hours old. Every other result is `EXCEPTION`, including timeout, missing response, stale response, plan mismatch, and ambiguity. |
+| D-2 | `[AGENT_AND_REVIEW]` | `[TODO: U-3/U-12]` A PA is `VERIFIED` only when the authoritative record matches one approved procedure mapping, the planned service date, and required units. The procedure mapping must set `units_apply` and `units_required`; if `units_apply` is true, at least `units_required` remaining units must be present. Missing, expired, mismatched, exhausted, stale, or ambiguous information becomes `EXCEPTION` and creates a human-owned task. Draft assembly is prohibited unless the practice documents and approves it; submission is always prohibited. |
+| D-3 | `[HUMAN]` | `[TODO: U-4]` Every stated reason is delivered verbatim to the human triage queue. The agent assigns no urgency or clinical category. If delivery cannot be confirmed, keep the task open and alert the configured backup. |
+| D-4 | `[HUMAN]` | Any non-empty medication or allergy difference, unanswered required item, or conflict becomes `EXCEPTION`. Only an authorized human can resolve it or update the EHR. |
+| D-5 | `[AGENT_AND_LOG]` | An API timeout/error, invalid response, identity mismatch, missing owner, or uncertain state produces `EXCEPTION`, not a success-shaped fallback. The workflow uses the canonical integration retry table below; it retries no permanent or authentication failure. |
+| D-6 | `[AGENT_AND_REVIEW]` | `[TODO: U-8]` Patient communications are limited to approved templates and channels. Free-text replies, symptom-related content, or an unknown intent are not interpreted; route to a human and use a holding message only if the practice has approved its exact wording and use. |
+| D-7 | `[AGENT_AND_LOG]` | Identity is resolved only when exactly one candidate matches `patient_id`, `date_of_birth`, and `appointment_id` with exact equality. A missing required field, zero matches, or more than one candidate patient produces `IDENTITY_CONFLICT`. No tool call or data exposure is permitted until identity is resolved. |
 
 No inferred confidence score may be used to decide clinical urgency, record identity, or task completion. If a practice policy is ambiguous or has not been configured, route to a human rather than inventing a rule.
 
+### Procedure mapping
+
+| Field | Type | Rule |
+|---|---|---|
+| `procedure_code` | String | One authoritative CPT/procedure code; required |
+| `units_apply` | Boolean | Required; set by the practice billing/PA operations owner |
+| `units_required` | Integer | Required when `units_apply` is true; otherwise zero |
+| `mapping_owner` | String | Practice billing/PA operations role; required |
+| `approved_at` | Timestamp | ISO 8601 UTC; required |
+| `approved_by` | String | Named approval actor; required |
+
+No PA mapping may be inferred by the workflow. A missing or unapproved procedure mapping produces `PROCEDURE_MAPPING_UNAPPROVED` and escalates to the practice billing/PA operations owner.
+
+## Decision glossary
+
+| Term | Measurable definition |
+|---|---|
+| `CLEAR` | Every required response field is present, parses to its approved type, is within its allowed enum or range, and no required field conflicts with another authoritative value. |
+| `ACTIVE` | The authoritative source explicitly returns active coverage or authorization, the result is within the approved effective date range, and the result is not stale. |
+| `AMBIGUOUS` | More than one candidate or record matches the identity/procedure rule, or two required authoritative values conflict and no approved precedence rule resolves the conflict. |
+| `INCONCLUSIVE` | An authoritative source does not return a usable active, inactive, approved, expired, or rejected value. Timeout, no response, and an unsupported status all remain inconclusive. |
+| `STALE` | A response or cached snapshot has a `checked_at` older than 24 elapsed hours. |
+| `APPROVED` | An exact plan, mapping, template, channel, role, threshold, or rule is present in a dated practice-approved configuration record. A proposal or implementation default does not count as approved. |
+
+## Canonical integration retry table
+
+| Integration | Retryable conditions | Retry count | Backoff | Final state |
+|---|---|---|---|---|
+| athenahealth | Timeout, HTTP 429, HTTP 5xx | 2 | 30 seconds, 120 seconds | `EXCEPTION` |
+| Eligibility tool | Timeout, HTTP 429, HTTP 5xx | 2 | 30 seconds, 120 seconds | `EXCEPTION` |
+| PA system | Timeout, HTTP 429, HTTP 5xx | 2 | 30 seconds, 120 seconds | `EXCEPTION` |
+| Pre-visit form | Timeout, HTTP 429, HTTP 5xx | 1 | 300 seconds | `EXCEPTION` |
+| Work queue | Timeout, HTTP 429, HTTP 5xx | 3 | 5 seconds, 30 seconds, 120 seconds | `EXCEPTION` |
+
+HTTP 401, 403, 404, 400, 422, and malformed payloads are not retried unless a separate contract explicitly approves a retry. Each permanent or authentication failure immediately creates `EXCEPTION` and alerts the Integration Administrator.
+
 ## Workflow Steps
 
-Each visit creates one intake work item. The workflow processes the following steps in sequence; if a step produces an exception, the task is escalated and the workflow does not suppress or auto-approve it.
+Each `VisitIntake` has one child `WorkItem` per applicable task type. Steps 1–6 are independent. An `EXCEPTION` in one task never blocks another task. Each step writes only its own child `WorkItem`; the visit summary lists all child tasks and their states. Each task returns a status and reason; the workflow does not suppress, change, or auto-approve it.
+
+### Step 0: Appointment Identity and Intake Creation
+- **Delegation:** `[AGENT_AND_LOG]`
+- **Responsible component:** Workflow coordinator
+- Resolve the appointment using D-7.
+- Retrieve only the patient ID, name, date of birth, appointment ID, appointment date/time, scheduled provider, and visit location.
+- Create one `VisitIntake` and the applicable child `WorkItem` records.
+- On identity conflict or missing required appointment fields, create an identity `EXCEPTION` and create no task-tool work.
 
 ### Step 1: Insurance Eligibility Verification
+- **Delegation:** `[AGENT_AND_REVIEW]`
 - **Tool:** `EligibilityVerificationTool`
 - Request eligibility from the approved insurance tool using insurance details from the patient record.
 - Record the source, response time, and returned status.
@@ -67,21 +331,28 @@ Each visit creates one intake work item. The workflow processes the following st
 - **Escalation trigger:** Unavailable, ambiguous, conflicting, stale, or error response → escalate to Front-desk queue.
 
 ### Step 2: Pre-Visit Questionnaire
+- **Delegation:** `[AGENT_AND_REVIEW]`
 - **Tool:** `QuestionnaireTool`
+- Call `dispatch_form` only with an approved template ID and approved channel ID.
+- Call `get_status` only to read sent/received state and required-item completion.
+- Forward every submitted response as an unread reference to the Clinician/Nurse queue; do not determine whether it requires clinical review.
 - Use only a practice-approved collection channel and form.
-- Track sent/received state; retrieve responses for clinical review only.
-- **Verification condition:** Form sent and received; no responses require clinical interpretation.
-- **Escalation trigger:** Responses requiring clinical review → escalate to Clinician/Nurse queue. Form not received → escalate to Front-desk.
+- Sent and received, with all required items answered.
+- **Verification condition:** Form sent and received, and all required items are answered.
+- **Escalation trigger:** Any submitted response → route an unread reference to the Clinician/Nurse queue. Form not received or required items unanswered → escalate to Front-desk.
 
 ### Step 3: Prior-Authorization Check (if scheduled procedure)
+- **Delegation:** `[AGENT_AND_REVIEW]`
 - **Tool:** `PriorAuthorizationTool`
 - For a scheduled procedure, retrieve the available authorization status and dates.
-- Compare procedure identifiers, validity dates, and remaining units only where authoritative data exists.
+- Compare procedure identifiers, validity dates, and remaining units against the approved procedure mapping.
+- Use `units_apply` to determine whether unit exhaustion is tested; use `units_required` as the minimum remaining units when true.
 - Do not represent a pending or ambiguous result as approved.
 - **Verification condition:** Clear, active authorization matching practice-approved procedure mapping with valid dates.
 - **Escalation trigger:** Missing, expired, mismatched, exhausted, stale, or inconclusive results → escalate to Front-desk queue.
 
 ### Step 4: Reason-for-Visit Triage
+- **Delegation:** `[HUMAN]`
 - **Tool:** `ReasonForVisitTool`
 - Preserve the patient's or staff-captured wording exactly, including any patient-selected category.
 - Do not paraphrase, classify, score, or infer urgency.
@@ -91,6 +362,7 @@ Each visit creates one intake work item. The workflow processes the following st
 - **Escalation trigger:** Always route to Clinician/Nurse queue. If reason is not stated, escalate to Front-desk to obtain it.
 
 ### Step 5: Medication Reconciliation
+- **Delegation:** `[HUMAN]`
 - **Tool:** `MedicationComparisonTool`
 - Present a field-level comparison of reported medication information and EHR active list.
 - Display drug name, dose, frequency, date started/changed.
@@ -99,54 +371,21 @@ Each visit creates one intake work item. The workflow processes the following st
 - **Escalation trigger:** Any non-empty difference, unanswered item, or conflict → escalate to Clinician/Nurse queue.
 
 ### Step 6: Allergy-Flag Review
+- **Delegation:** `[HUMAN]`
 - **Tool:** `AllergyComparisonTool`
 - Surface new, changed, removed, unanswered, or conflicting allergy information.
 - Display current flags (from EHR) alongside reported changes (from questionnaire).
 - Do not resolve, suppress, or reinterpret an allergy flag.
-- **Verification condition:** All flags reviewed; no new or changed information.
+- **Verification condition:** Comparison completed with zero new, changed, removed, conflicting or unanswered allergy items. No flag is marked reviewed.
 - **Escalation trigger:** New, changed, removed, or conflicting flag → escalate to Authorized staff queue.
 
 ## Work Item State Machine
 
-```
-                    ┌─────────────┐
-                    │   PENDING   │ ← Task created on appointment scheduling, awaiting processing
-                    └──────┬──────┘
-                           │
-                           ▼
-                    ┌─────────────────┐
-                    │  IN-PROGRESS    │ ← Agent actively processing step as soon as task is created
-                    └──┬──────────┬───┘
-                       │          │
-              Success   │          │ Issue/Ambiguity
-                    ┌──▼──┐    ┌──▼─────────┐
-                    │     │    │             │
-                    ▼     ▼    ▼             ▼
-            ┌──────────┐  ┌──────────┐  ┌───────────┐
-            │ VERIFIED │  │EXCEPTION │  │ESCALATED  │ ← Sent to human queue
-            └────┬─────┘  └────┬─────┘  └─────┬─────┘
-                 │             │              │
-                 │             │          Reviewed by
-                 │             │          Authorized Staff
-                 │             │              │
-                 │        ┌────▼─────────────┘
-                 │        │
-                 │        ▼
-                 │   ┌─────────────┐
-                 │   │  RESOLVED   │ ← Human decision/action taken
-                 │   └────┬────────┘
-                 │        │
-                 ├────────┤
-                 │        │
-                 ▼        ▼
-            ┌───────────────────┐
-            │     CLOSED        │ ← Task complete, ready for visit
-            └───────────────────┘
-```
+The transition matrix below is the canonical state machine. No other diagram or transition list defines alternate behavior.
 
 **State Descriptions:**
 - **Pending:** Work item created; awaiting agent processing.
-- **In-Progress:** Agent actively retrieving data, comparing fields, or validating information.
+- **IN_PROGRESS:** Agent actively retrieving data, comparing fields, or validating information.
 - **Verified:** System response is clear, complete, and meets approved criteria; no human action required.
 - **Exception:** System response is ambiguous, conflicting, stale, missing, or incomplete; requires human review and decision.
 - **Escalated:** Exception task routed to authorized human role or queue with owner, due time, and status visibility.
@@ -171,14 +410,31 @@ Canonical transition rules:
 | From | To | Required trigger | Required audit fields |
 |---|---|---|---|
 | (new) | PENDING | Appointment and task key are accepted | appointment_id, task_type, created_at, correlation_id |
-| PENDING | IN_PROGRESS | Processing worker starts exactly once per idempotency key | task_id, worker_id, started_at |
-| IN_PROGRESS | VERIFIED | Authoritative response passes the approved feature rule | source, checked_at, response reference |
-| IN_PROGRESS | EXCEPTION | Integration, identity, data, or policy condition cannot produce a verified result | exception_reason, source, checked_at |
-| EXCEPTION | ESCALATED | Named queue owner and due time are assigned successfully | owner_role, due_time, delivery status |
-| ESCALATED | RESOLVED | Authorized actor records a disposition | actor_id, resolved_at, disposition |
-| RESOLVED | CLOSED | Resolved task no longer has an unresolved clinical or administrative condition | actor_id, closed_at, resolution reference |
+| PENDING | IN_PROGRESS | A worker claims exactly one `(appointment_id, task_type)` key | task_id, worker_id, started_at, correlation_id |
+| IN_PROGRESS | IN_PROGRESS | A bounded retry starts while no human resolution exists | retry_count, retry_cause, retry_started_at, correlation_id |
+| IN_PROGRESS | VERIFIED | Authoritative response passes the approved feature rule | source, checked_at, response_reference |
+| IN_PROGRESS | EXCEPTION | Integration, identity, data, or policy condition cannot produce a verified result | reason_code, reason_detail, source, checked_at |
+| EXCEPTION | ESCALATED | Named queue owner and due time are assigned successfully | owner_role, due_time, delivery_status, assigned_at |
+| ESCALATED | RESOLVED | Authorized actor records a disposition and no new retry can overwrite it | actor_id, resolved_at, disposition, audit_event_id |
+| VERIFIED | CLOSED | No unresolved condition exists for the task | closed_at, resolution_reference, actor_or_service_id |
+| RESOLVED | CLOSED | Resolved task no longer has an unresolved clinical or administrative condition | actor_id, closed_at, resolution_reference |
+| PENDING, IN_PROGRESS, EXCEPTION, or ESCALATED | CLOSED | Appointment cancellation wins | cancellation_source, cancelled_at, audit_event_id |
+| VERIFIED, RESOLVED, or CLOSED | (no transition) | Terminal or already reviewed state | No direct back-transition is permitted |
+
+Concurrency control: the database must enforce a unique index on `(appointment_id, task_type)` and a conditional worker claim that updates `PENDING → IN_PROGRESS` only when the state is `PENDING`. A simultaneous second worker receives the existing key and must not create or start a duplicate task.
 
 Human review moves an item to `RESOLVED` only with an authorized actor, timestamp, disposition, and audit event. `EXCEPTION` means the workflow could not produce a verified result. `ESCALATED` means a named human task exists. Neither state is equivalent to a negative result. `VERIFIED` and `CLOSED` require no unresolved exception.
+
+## Cross-feature rules
+
+| Trigger | Precedence | Resulting state/action | Audit fields |
+|---|---|---|---|
+| One task becomes `EXCEPTION` while sibling tasks are processing | Task independence | The exception does not block sibling tasks; each task continues and writes its own child `WorkItem` | `task_type`, `reason_code`, `sibling_task_count`, `correlation_id` |
+| Human resolves a task while a retry is in flight | Human `RESOLVED` wins | Discard the retry result without overwriting the human disposition | `actor_id`, `resolved_at`, `disposition`, `retry_correlation_id` |
+| Appointment is rescheduled | Reuse `VisitIntake` and the `(appointment_id, task_type)` keys | Mark old tool responses stale, recalculate due times, and leave applicable tasks `PENDING` or `IN_PROGRESS` as appropriate | `previous_visit_date`, `new_visit_date`, `rescheduled_at`, `correlation_id` |
+| Appointment is cancelled | Cancellation wins | Stop retries, cancel all open child tasks, and preserve their last audit history | `cancelled_at`, `cancellation_source`, `cancelled_task_count` |
+| Multiple queues claim the same task | Task-specific owner with highest approved priority wins | Assign one owner and log the losing queue assignments as audit events; do not create duplicate tasks | `owner_role`, `queue_name`, `priority`, `assignment_at`, `competing_queue_names` |
+| A task becomes overdue while another exception exists | Overdue task retains its own deadline alert | Alert the backup/practice manager for the overdue task; do not merge or suppress sibling exceptions | `due_time`, `alerted_at`, `alert_role`, `reason_code` |
 
 ## Data Minimization Details
 
@@ -186,7 +442,7 @@ To operationalize "retrieve the minimum necessary," each workflow step accesses 
 
 | Workflow Step | Required Fields | Source | Purpose |
 |---|---|---|---|
-| **Patient Check-in** | Patient ID, Name, DOB, Appointment ID, Appointment date/time, Scheduled provider, Visit location | athenahealth | Verify patient identity and confirm the appointment; the coordinator creates tasks for the applicable tools |
+| **Step 0: Appointment Identity and Intake Creation** | Patient ID, Name, DOB, Appointment ID, Appointment date/time, Scheduled provider, Visit location | athenahealth | Verify patient identity and confirm the appointment; the coordinator creates tasks for the applicable tools |
 | **Step 1: Eligibility** | Patient ID, Insurance ID, Group number, Plan type, Member DOB, Service date (visit date) | `EligibilityVerificationTool` | Invoke only eligibility verification; do not call questionnaire, PA, reason, medication, or allergy tools |
 | **Step 2: Questionnaire** | Patient ID, Appointment ID, Form identifier, Completion timestamp | `QuestionnaireTool` | Invoke only sent/received tracking and approved response routing |
 | **Step 3: PA Check** | Procedure code/CPT, Authorization ID (if on file), Service date range, Provider NPI, Facility identifier | `PriorAuthorizationTool` | Invoke only PA status retrieval and procedure/status comparison |
@@ -199,6 +455,20 @@ To operationalize "retrieve the minimum necessary," each workflow step accesses 
 - Front-desk staff can access administrative fields (eligibility, PA dates, appointment details) but cannot access clinical details (medication list, allergy flags, questionnaire clinical responses).
 - Clinician/nurse staff can access clinical fields (questionnaire clinical items, medication reconciliation, allergy flags) but cannot access insurance plan details.
 - System logs all field access per role for compliance audit.
+
+## Work Queue Visibility Matrix
+
+| Field category | Front-desk staff | Clinician/Nurse | Practice manager | Privacy/security |
+|---|---|---|---|---|
+| Work-item ID, task type, state | Read | Read | Read | Audit read only |
+| Owner role, due time, reason code/detail | Read | Read | Read | Audit read only |
+| Eligibility/PA status and administrative fields | Read | No read | Metadata read only | Audit read only |
+| Stated reason text | No clinical classification; routing reference only | Read verbatim | Metadata read only | Audit read only |
+| Medication/allergy comparison values | No read | Read EHR/reference content | Metadata read only | Audit metadata only |
+| Questionnaire clinical response content | No read; unread reference only | Read | No read | Audit metadata only |
+| Audit event and resolution history | Operational fields only | Clinical resolution fields only | Read operational and clinical resolution metadata | Full authorized audit read |
+
+The work queue stores references to medication/allergy comparisons and questionnaire responses. It must not duplicate full clinical record values unless the practice privacy/security owner approves that storage and documents its retention and access controls.
 
 ## Integration Architecture and Handoff Points
 
