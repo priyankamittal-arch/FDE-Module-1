@@ -297,6 +297,7 @@ No PA mapping may be inferred by the workflow. A missing or unapproved procedure
 | `INCONCLUSIVE` | An authoritative source does not return a usable active, inactive, approved, expired, or rejected value. Timeout, no response, and an unsupported status all remain inconclusive. |
 | `STALE` | A response or cached snapshot has a `checked_at` older than 24 elapsed hours. |
 | `APPROVED` | An exact plan, mapping, template, channel, role, threshold, or rule is present in a dated practice-approved configuration record. A proposal or implementation default does not count as approved. |
+| `MALFORMED_RESPONSE` | The body cannot be parsed in the contracted format, a required field is missing, a field has the wrong type, or a value is outside an approved enum/range. A valid contract payload with a business `unknown` status is not malformed. |
 
 ## Canonical integration retry table
 
@@ -309,6 +310,19 @@ No PA mapping may be inferred by the workflow. A missing or unapproved procedure
 | Work queue | Timeout, HTTP 429, HTTP 5xx | 3 | 5 seconds, 30 seconds, 120 seconds | `EXCEPTION` |
 
 HTTP 401, 403, 404, 400, 422, and malformed payloads are not retried unless a separate contract explicitly approves a retry. Each permanent or authentication failure immediately creates `EXCEPTION` and alerts the Integration Administrator.
+
+## Canonical HTTP status handling
+
+| Status | Classification | Result | Alert |
+|---|---|---|---|
+| 400 | Permanent request/schema error | Immediate `EXCEPTION` | Integration Administrator |
+| 401 | Authentication failure | Immediate `EXCEPTION` | Integration Administrator |
+| 403 | Authorization/credential failure | Immediate `EXCEPTION` | Integration Administrator and Privacy/Security |
+| 404 | Permanent endpoint/resource or identity failure | Immediate `EXCEPTION` | Integration Administrator |
+| 422 | Permanent validation failure | Immediate `EXCEPTION` | Integration Administrator and task owner |
+| 429 | Transient rate limit | Use canonical retry backoff | Integration Administrator at retry exhaustion |
+| 5xx | Transient service failure | Use canonical retry backoff | Integration Administrator at retry exhaustion |
+| Timeout | Transient network/service failure | Use canonical retry backoff | Integration Administrator at retry exhaustion |
 
 ## Workflow Steps
 
@@ -526,16 +540,17 @@ Preserve verbatim            for comparison              for comparison
         │  STAFF RESOLUTION & CLOSURE      │
         └──────────────────────────────────┘
               ↓
-        athenahealth (Write)
-        Update: Patient record (if clinical staff approves)
-                Appointment status (when visit ready)
+        athenahealth (Approved workflow write)
+        Update: Appointment status only (when an approved visit-ready action occurs)
+
+Clinical-record updates are performed directly in athenahealth by authorized clinical staff. The workflow service never has a clinical-record write operation.
 ```
 
 **System Responsibilities:**
 
 | System | Role | Data Access | Write Permission |
 |---|---|---|---|
-| **athenahealth** (Primary EHR & Appointment system) | Source for appointment, patient demographics, clinical records (allergies, active meds), procedure/PA requirements | Read-only: patient ID, appointment details, active meds, allergy flags, procedure codes | Write-only: appointment status, task completion, clinical updates (by authorized clinician only) |
+| **athenahealth** (Primary EHR & Appointment system) | Source for appointment, patient demographics, clinical records (allergies, active meds), procedure/PA requirements | Read-only: patient ID, appointment details, active meds, allergy flags, procedure codes | Workflow identity: appointment status/task completion only. Clinical updates: authorized clinician identity in athenahealth only |
 | **Eligibility Tool** (Separate insurance verification system) | Query insurance coverage; return status and dates | Read-only via approved API: insurance ID, service date | None (read-only query) |
 | **PA System** (Authorization source; may be part of eligibility tool or separate) | Retrieve prior-auth status, dates, units, procedure match | Read-only via approved API: procedure code, service dates, authorization ID | None (read-only query) |
 | **Pre-visit Form System** (Approved patient intake channel) | Collect questionnaire, reason-for-visit, medication changes, allergy changes | Read: questionnaire responses, patient-reported data | Write: form submission status, timestamp (approved channel only) |
@@ -556,6 +571,22 @@ Preserve verbatim            for comparison              for comparison
 - **Patient forms and messaging:** Use only a practice-approved collection channel and templates. Confirm the permitted system and data flow before enabling.
 
 All access is through dedicated, least-privilege service identities with managed credentials. Encrypt in transit and at rest, restrict administrative access, log reads/writes/routing, and alert on integration failures and stuck work. Do not use production PHI in development or testing; use synthetic or appropriately de-identified data under approved procedures.
+
+## Validation
+
+The complete validation matrix is in [validation-design.md](./validation-design.md). The spec requires these scenario families to pass before production approval:
+
+| Scenario family | IDs | Minimum coverage |
+|---|---|---|
+| Cross-cutting behavior | `CT-1` to `CT-5` | Idempotency, identity, authorization, service failure, and kill switch |
+| Eligibility | `EL-H1`, `EL-E1` to `EL-E5`, `EL-F1` to `EL-F3` | 1 happy, 5 edge, 3 failure |
+| Prior authorization | `PA-H1`, `PA-E1` to `PA-E5`, `PA-F1` to `PA-F3` | 1 happy, 5 edge, 3 failure |
+| Questionnaire | `QU-H1`, `QU-E1` to `QU-E5`, `QU-F1` to `QU-F3` | 1 happy, 5 edge, 3 failure |
+| Reason for visit | `RV-H1`, `RV-E1` to `RV-E5`, `RV-F1` to `RV-F3` | 1 happy, 5 edge, 3 failure |
+| Medication reconciliation | `MR-H1`, `MR-E1` to `MR-E5`, `MR-F1` to `MR-F3` | 1 happy, 5 edge, 3 failure |
+| Allergy review | `AL-H1`, `AL-E1` to `AL-E5`, `AL-F1` to `AL-F3` | 1 happy, 5 edge, 3 failure |
+
+Validation must use synthetic or de-identified records only. Every exception expected outcome must include the catalog `reason_code` and `reason_detail`, observable persisted state, and audit evidence.
 
 ## Audit and summary
 

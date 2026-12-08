@@ -24,6 +24,9 @@
 - Permanent error statuses
 - Field meanings and workflow-state mapping
 - Malformed-response criteria
+- Malformed means: non-parseable body, missing required field, wrong field type, or out-of-range/out-of-enum value. A valid unknown business status is not malformed.
+- HTTP 400/401/403/404/422: no retry; immediate `EXCEPTION` and integration alert.
+- HTTP 429/5xx/timeout: retry only under the canonical retry table.
 
 ## Timing and capacity
 
