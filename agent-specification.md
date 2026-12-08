@@ -109,6 +109,8 @@ Tool result states map directly to work-item states: `VERIFIED` maps to `VERIFIE
 | `UNAUTHORIZED_ACCESS` | Any | `EXCEPTION` | Privacy/security administrator | Yes |
 | `WORKFLOW_UNAVAILABLE` | Any | `EXCEPTION` | Integration administrator | Yes |
 | `MISSING_QUEUE_ASSIGNMENT` | Any | `EXCEPTION` | Practice manager | Yes |
+| `PATIENT_COMMS_NOT_APPROVED` | `QUESTIONNAIRE` | `EXCEPTION` | Front-desk staff | Yes |
+| `SOURCE_CIRCUIT_OPEN` | Any | `EXCEPTION` | Integration administrator | Yes |
 
 ### Exception
 
@@ -197,8 +199,8 @@ Use role-based access and least privilege. Exact roles and permissions must be a
 | Appointment rescheduled | Process the `appointment_rescheduled` event; keep the same `visit_intake_id` and appointment/task keys | Recalculate due times and invalidate stale task responses |
 | Appointment cancelled | Process the `appointment_cancelled` event | Cancel open child tasks; do not send a new patient form or start retries |
 | Sweep | Run every 15 minutes for appointments within 30 calendar days | Recover missed events and start eligible pending tasks once |
-| Eligibility deadline | `[TODO: U-1/U-2]` Complete status or human-owned escalation by 12:00 local time on the visit day | Run eligibility no later than 11:30 local time and run a deadline sweep at 12:00 |
-| PA deadline | `[TODO: U-3]` Complete status or human-owned escalation by 12:00 local time on the second practice business day before the visit | Run a PA deadline sweep every 15 minutes until 12:00; at that cutoff, keep unresolved items open and escalate to the practice manager |
+| Eligibility deadline | `[Assumed: C-7] [TODO: U-1/U-2]` Complete status or human-owned escalation by 12:00 local time on the visit day | Run eligibility no later than 11:30 local time and run a deadline sweep at 12:00 |
+| PA deadline | `[Assumed: C-4] [TODO: U-3]` Complete status or human-owned escalation by 12:00 local time on the second practice business day before the visit | Run a PA deadline sweep every 15 minutes until 12:00; at that cutoff, keep unresolved items open and escalate to the practice manager |
 
 The PA deadline table entry must use practice-approved business-calendar rules. Until those rules are approved, PA tasks remain `[TODO: U-3]` and no PA result may be marked verified.
 
@@ -208,12 +210,18 @@ The PA deadline table entry must use practice-approved business-calendar rules. 
 |---|---|---|
 | `ELIGIBILITY` | 12:00 local time on the visit day | Alert the Practice Manager and keep the task open; never auto-close |
 | `PRIOR_AUTH` | 12:00 local time on the second practice business day before the visit | Alert the Practice Manager and keep the task open; never auto-close or submit PA |
-| `REASON_FOR_VISIT` | 15 minutes after queue delivery or missed acknowledgement | Alert the configured backup and Practice Manager; keep the task open |
+| `REASON_FOR_VISIT` | `[Assumed: C-5/C-6]` 15 minutes after queue delivery or missed acknowledgement | Alert the configured backup and Practice Manager; keep the task open |
 | `QUESTIONNAIRE` | 12:00 local time on the visit day | Alert the Practice Manager and preserve the front-desk fallback |
 | `MEDICATION` | 12:00 local time on the visit day | Alert the Practice Manager and leave the clinical review task open |
 | `ALLERGY` | 12:00 local time on the visit day | Alert the Practice Manager and leave the clinical review task open |
 
 Every overdue alert must include `work_item_id`, `task_type`, `due_time`, `reason_code`, owner role, and a link/reference to the affected visit. Missing `due_time` or owner is itself `MISSING_QUEUE_ASSIGNMENT` and routes to the Practice Manager.
+
+## Human resolution authentication
+
+Every `ESCALATED → RESOLVED` transition requires an authenticated individual actor, a disposition, a timestamp, and an audit attestation. Shared accounts are prohibited.
+
+`[TODO: privacy/security]` The exact authentication mechanism (SSO/MFA requirements and session lifetime) must be approved before production. Until approved, human resolution is disabled and remains manual outside the workflow.
 
 ## Override policy
 
@@ -230,14 +238,14 @@ No role may change `VERIFIED` to `EXCEPTION` or `RESOLVED`, and no override may 
 
 The workflow is implemented as one `VisitIntake` containing six independent task `WorkItem` records. The coordinator must invoke only the tool corresponding to the active intake task and must not let one tool perform another task's function.
 
-| Tool | Autonomous responsibility | Input | Output | Prohibited action |
-|---|---|---|---|---|
-| `EligibilityVerificationTool` | Query one approved eligibility source and classify the response | Appointment ID, member ID, group number, plan type, member DOB, service date | `VERIFIED` or `EXCEPTION` with source, checked time, and reason code | No coverage guarantee or clinical action |
-| `QuestionnaireTool` | Dispatch an approved form, check sent/received/completion status, and return submitted responses as unread references | Patient ID, appointment ID, form ID, approved template ID, approved channel ID | Sent/received timestamps, required-item completion, or `EXCEPTION` with reason code | No answer scoring, summarization, clinical interpretation, or unapproved patient communication |
-| `PriorAuthorizationTool` | Retrieve and compare PA status for an identified procedure | Procedure/CPT, authorization ID, service date range, provider NPI, facility ID | `VERIFIED` or `EXCEPTION` with source, checked time, and reason code | No PA submission or approved-status inference |
-| `ReasonForVisitTool` | Preserve and route one stated reason exactly | Patient/appointment reference and verbatim reason text | Delivery/acknowledgement state or `EXCEPTION` with reason code | No urgency, category, or clinical triage assignment |
-| `MedicationComparisonTool` | Compare patient-reported medication fields with the EHR active medication list | Patient ID, appointment ID, reported medication fields | Field-level comparison or `EXCEPTION` with reason code | No EHR write or clinical-significance decision |
-| `AllergyComparisonTool` | Compare patient-reported allergy fields with the EHR allergy list | Patient ID, appointment ID, reported allergy fields | Field-level comparison or `EXCEPTION` with reason code | No flag resolution, reviewed-status write, or reinterpretation |
+| Tool | Operation type | Autonomous responsibility | Input | Output | Cost/call budget per visit | Prohibited action |
+|---|---|---|---|---|---|---|
+| `EligibilityVerificationTool` | `CHECK` | Query one approved eligibility source and classify the response | Appointment ID, member ID, group number, plan type, member DOB, service date | `VERIFIED` or `EXCEPTION` with source, checked time, and reason code | 1 eligibility call plus at most 2 retries | No coverage guarantee or clinical action |
+| `QuestionnaireTool` | `COORDINATE` | Dispatch an approved form, check sent/received/completion status, and return submitted responses as unread references | Patient ID, appointment ID, form ID, approved template ID, approved channel ID | Sent/received timestamps, required-item completion, or `EXCEPTION` with reason code | 1 form dispatch plus at most 1 status/read call and 1 retry | No answer scoring, summarization, clinical interpretation, or unapproved patient communication |
+| `PriorAuthorizationTool` | `CHECK` | Retrieve and compare PA status for an identified procedure | Procedure/CPT, authorization ID, service date range, provider NPI, facility ID | `VERIFIED` or `EXCEPTION` with source, checked time, and reason code | 1 PA call plus at most 2 retries for applicable scheduled procedures | No PA submission or approved-status inference |
+| `ReasonForVisitTool` | `COORDINATE` | Preserve and route one stated reason exactly | Patient/appointment reference and verbatim reason text | Delivery/acknowledgement state or `EXCEPTION` with reason code | 1 queue write/acknowledgement exchange | No urgency, category, or clinical triage assignment |
+| `MedicationComparisonTool` | `TRANSFORM` | Compare patient-reported medication fields with the EHR active medication list | Patient ID, appointment ID, reported medication fields | Field-level comparison or `EXCEPTION` with reason code | 1 EHR medication read plus 1 queue write unless cached snapshot is reusable | No EHR write or clinical-significance decision |
+| `AllergyComparisonTool` | `TRANSFORM` | Compare patient-reported allergy fields with the EHR allergy list | Patient ID, appointment ID, reported allergy fields | Field-level comparison or `EXCEPTION` with reason code | 1 EHR allergy read plus 1 queue write unless cached snapshot is reusable | No flag resolution, reviewed-status write, or reinterpretation |
 
 Each tool returns a structured result containing `work_item_id`, `task_type`, `result_state`, `source`, `checked_at`, `reason_code`, `reason_detail`, and `correlation_id`. The coordinator applies the canonical work-item state machine; a tool must not directly change work-item state or create a clinical record.
 
@@ -264,12 +272,12 @@ The `dispatch_form` operation must not interpret, summarize, or read clinical an
 
 | ID | Delegation label | Rule |
 |---|---|---|
-| D-1 | `[AGENT_AND_REVIEW]` | `[TODO: U-1/U-2/U-12]` Eligibility is `VERIFIED` only when the approved tool returns an active result matching one approved plan and effective-date criterion, and the response is no more than 24 hours old. Every other result is `EXCEPTION`, including timeout, missing response, stale response, plan mismatch, and ambiguity. |
+| D-1 | `[AGENT_AND_REVIEW]` | `[Assumed: C-3] [TODO: U-1/U-2/U-12]` Eligibility is `VERIFIED` only when the approved tool returns an active result matching one approved plan and effective-date criterion, and the response is no more than 24 hours old. Every other result is `EXCEPTION`, including timeout, missing response, stale response, plan mismatch, and ambiguity. |
 | D-2 | `[AGENT_AND_REVIEW]` | `[TODO: U-3/U-12]` A PA is `VERIFIED` only when the authoritative record matches one approved procedure mapping, the planned service date, and required units. The procedure mapping must set `units_apply` and `units_required`; if `units_apply` is true, at least `units_required` remaining units must be present. Missing, expired, mismatched, exhausted, stale, or ambiguous information becomes `EXCEPTION` and creates a human-owned task. Draft assembly is prohibited unless the practice documents and approves it; submission is always prohibited. |
 | D-3 | `[HUMAN]` | `[TODO: U-4]` Every stated reason is delivered verbatim to the human triage queue. The agent assigns no urgency or clinical category. If delivery cannot be confirmed, keep the task open and alert the configured backup. |
 | D-4 | `[HUMAN]` | Any non-empty medication or allergy difference, unanswered required item, or conflict becomes `EXCEPTION`. Only an authorized human can resolve it or update the EHR. |
-| D-5 | `[AGENT_AND_LOG]` | An API timeout/error, invalid response, identity mismatch, missing owner, or uncertain state produces `EXCEPTION`, not a success-shaped fallback. The workflow uses the canonical integration retry table below; it retries no permanent or authentication failure. |
-| D-6 | `[AGENT_AND_REVIEW]` | `[TODO: U-8]` Patient communications are limited to approved templates and channels. Free-text replies, symptom-related content, or an unknown intent are not interpreted; route to a human and use a holding message only if the practice has approved its exact wording and use. |
+| D-5 | `[AGENT_AND_LOG]` | `[Assumed: C-1/C-2]` An API timeout/error, invalid response, identity mismatch, missing owner, or uncertain state produces `EXCEPTION`, not a success-shaped fallback. The workflow uses the canonical integration retry table below; it retries no permanent or authentication failure. |
+| D-6 | `[AGENT_AND_REVIEW]` | `[TODO: U-8]` Patient communications are limited to approved templates and channels. Free-text replies, symptom-related content, or an unknown intent are not interpreted; route to a human. If the exact template, channel, or holding-message wording is not approved, send no holding message and route an open task to Front-desk with reason `PATIENT_COMMS_NOT_APPROVED`. |
 | D-7 | `[AGENT_AND_LOG]` | Identity is resolved only when exactly one candidate matches `patient_id`, `date_of_birth`, and `appointment_id` with exact equality. A missing required field, zero matches, or more than one candidate patient produces `IDENTITY_CONFLICT`. No tool call or data exposure is permitted until identity is resolved. |
 
 No inferred confidence score may be used to decide clinical urgency, record identity, or task completion. If a practice policy is ambiguous or has not been configured, route to a human rather than inventing a rule.
@@ -295,7 +303,7 @@ No PA mapping may be inferred by the workflow. A missing or unapproved procedure
 | `ACTIVE` | The authoritative source explicitly returns active coverage or authorization, the result is within the approved effective date range, and the result is not stale. |
 | `AMBIGUOUS` | More than one candidate or record matches the identity/procedure rule, or two required authoritative values conflict and no approved precedence rule resolves the conflict. |
 | `INCONCLUSIVE` | An authoritative source does not return a usable active, inactive, approved, expired, or rejected value. Timeout, no response, and an unsupported status all remain inconclusive. |
-| `STALE` | A response or cached snapshot has a `checked_at` older than 24 elapsed hours. |
+| `STALE` | `[Assumed: C-3]` A response or cached snapshot has a `checked_at` older than 24 elapsed hours. |
 | `APPROVED` | An exact plan, mapping, template, channel, role, threshold, or rule is present in a dated practice-approved configuration record. A proposal or implementation default does not count as approved. |
 | `MALFORMED_RESPONSE` | The body cannot be parsed in the contracted format, a required field is missing, a field has the wrong type, or a value is outside an approved enum/range. A valid contract payload with a business `unknown` status is not malformed. |
 
@@ -303,11 +311,11 @@ No PA mapping may be inferred by the workflow. A missing or unapproved procedure
 
 | Integration | Retryable conditions | Retry count | Backoff | Final state |
 |---|---|---|---|---|
-| athenahealth | Timeout, HTTP 429, HTTP 5xx | 2 | 30 seconds, 120 seconds | `EXCEPTION` |
-| Eligibility tool | Timeout, HTTP 429, HTTP 5xx | 2 | 30 seconds, 120 seconds | `EXCEPTION` |
-| PA system | Timeout, HTTP 429, HTTP 5xx | 2 | 30 seconds, 120 seconds | `EXCEPTION` |
-| Pre-visit form | Timeout, HTTP 429, HTTP 5xx | 1 | 300 seconds | `EXCEPTION` |
-| Work queue | Timeout, HTTP 429, HTTP 5xx | 3 | 5 seconds, 30 seconds, 120 seconds | `EXCEPTION` |
+| athenahealth | Timeout, HTTP 429, HTTP 5xx | `[Assumed: C-1/C-2]` 2 | `[Assumed: C-2]` 30 seconds, 120 seconds | `EXCEPTION` |
+| Eligibility tool | Timeout, HTTP 429, HTTP 5xx | `[Assumed: C-1/C-2]` 2 | `[Assumed: C-2]` 30 seconds, 120 seconds | `EXCEPTION` |
+| PA system | Timeout, HTTP 429, HTTP 5xx | `[Assumed: C-1/C-2]` 2 | `[Assumed: C-2]` 30 seconds, 120 seconds | `EXCEPTION` |
+| Pre-visit form | Timeout, HTTP 429, HTTP 5xx | `[Assumed: C-2]` 1 | `[Assumed: C-6]` 300 seconds | `EXCEPTION` |
+| Work queue | Timeout, HTTP 429, HTTP 5xx | `[Assumed: C-11]` 3 | `[Assumed: C-11]` 5 seconds, 30 seconds, 120 seconds | `EXCEPTION` |
 
 HTTP 401, 403, 404, 400, 422, and malformed payloads are not retried unless a separate contract explicitly approves a retry. Each permanent or authentication failure immediately creates `EXCEPTION` and alerts the Integration Administrator.
 
@@ -450,6 +458,29 @@ Human review moves an item to `RESOLVED` only with an authorized actor, timestam
 | Multiple queues claim the same task | Task-specific owner with highest approved priority wins | Assign one owner and log the losing queue assignments as audit events; do not create duplicate tasks | `owner_role`, `queue_name`, `priority`, `assignment_at`, `competing_queue_names` |
 | A task becomes overdue while another exception exists | Overdue task retains its own deadline alert | Alert the backup/practice manager for the overdue task; do not merge or suppress sibling exceptions | `due_time`, `alerted_at`, `alert_role`, `reason_code` |
 
+## Batching and caching
+
+The coordinator must read the EHR appointment snapshot once per `VisitIntake` and share it with every task that uses appointment/identity data. Medication and allergy tools may reuse a cached snapshot only when:
+
+- the snapshot is no more than 24 elapsed hours old;
+- it includes the required EHR source timestamp;
+- the appointment has not been cancelled or rescheduled;
+- no clinical source update event invalidates the snapshot.
+
+Cache invalidation occurs immediately on `appointment_rescheduled`, `appointment_cancelled`, or a received clinical-record update event. A stale or invalidated snapshot may not be used to produce `VERIFIED`.
+
+## Circuit breaker and kill switch
+
+`[Assumed: C-10]` For each external integration, open the circuit after 2 consecutive failures within a 1-minute window. Keep the circuit open for 1 minute, then allow one test request. While open, create `EXCEPTION` with reason `SOURCE_CIRCUIT_OPEN`, preserve the manual fallback, and send no additional calls to that integration.
+
+The Practice Manager or Privacy/Security administrator may activate the global kill switch. Activation must stop new processing, automated patient messages, and workflow writes within 5 seconds. In-flight tasks remain visible and may be handled manually. The kill-switch event is appended to audit storage with actor ID and timestamp.
+
+## Economics
+
+No generative model is used by the initial workflow, so a token budget is not applicable. Costs are limited to approved API calls, form messaging, queue operations, storage, audit retention, monitoring, and staff handling of exceptions.
+
+Any future model proposal must include a separate operation classification, model call count, token input/output budget, cost ceiling, fallback behavior, privacy review, and approval before PHI can be processed.
+
 ## Data Minimization Details
 
 To operationalize "retrieve the minimum necessary," each workflow step accesses only the fields required for its specific administrative task:
@@ -572,6 +603,19 @@ Clinical-record updates are performed directly in athenahealth by authorized cli
 
 All access is through dedicated, least-privilege service identities with managed credentials. Encrypt in transit and at rest, restrict administrative access, log reads/writes/routing, and alert on integration failures and stuck work. Do not use production PHI in development or testing; use synthetic or appropriately de-identified data under approved procedures.
 
+## Compliance map
+
+| Obligation | Spec requirement | Owner | Approval evidence |
+|---|---|---|---|
+| Access control | D-7 identity resolution; role registry; work-queue visibility matrix | Privacy/Security administrator | Approved access matrix and test evidence |
+| Audit controls | AuditEvent entity and all transition audit fields | Privacy/Security administrator | Approved audit schema and tamper-protection test |
+| Integrity | State transition matrix; no direct retry overwrite; approved clinical writes only in athenahealth | Practice manager and Privacy/Security | Integrity tests and clinical sign-off |
+| Transmission security | Integration TLS and credential requirements | Integration administrator | Approved vendor/security configuration |
+| Minimum necessary access | Data Minimization Details and field visibility matrix | Privacy/Security administrator | Approved field/role matrix |
+| State medical-record obligations | `[TODO: U-7]` Applicable state rules are mapped to this spec before production | Counsel and Privacy/Security administrator | State-specific legal approval record |
+
+This table is not a substitute for counsel review or a business associate agreement. Production handling of PHI remains blocked until U-7 is approved.
+
 ## Validation
 
 The complete validation matrix is in [validation-design.md](./validation-design.md). The spec requires these scenario families to pass before production approval:
@@ -588,9 +632,23 @@ The complete validation matrix is in [validation-design.md](./validation-design.
 
 Validation must use synthetic or de-identified records only. Every exception expected outcome must include the catalog `reason_code` and `reason_detail`, observable persisted state, and audit evidence.
 
+## Retention and deletion
+
+`[TODO: C-12]` The final retention period, deletion method, legal hold, and due date require Privacy/Security approval by 2026-12-31.
+
+- Work items in `PENDING`, `IN_PROGRESS`, `EXCEPTION`, `ESCALATED`, or `RESOLVED` are never deleted automatically.
+- Open work and associated audit evidence are retained until an authorized actor closes the item or counsel approves deletion.
+- `CLOSED` work and audit events may be deleted only through an approved schedule after C-12 is resolved.
+- Deletion must remove or de-identify underlying PHI and preserve a non-PHI deletion audit event.
+- Reschedule/cancellation does not authorize deletion of unresolved audit evidence.
+
 ## Audit and summary
 
-Audit events include actor/service identity, event time, visit/work-item reference, action, result, source system, and correlation/idempotency key. Log enough to reconstruct decisions without copying unnecessary PHI into operational logs. Protect audit records from unauthorized alteration and apply the retention schedule approved by the practice.
+Audit events use append-only database storage with insert-only service permissions. No application role may update or delete audit rows. Audit storage and backup access are restricted to the Privacy/Security administrator.
+
+Every state transition writes one audit event with `audit_event_id`, `visit_intake_id`, `work_item_id`, `from_state`, `to_state`, `actor_id`, `correlation_id`, `event_time`, `reason_code`, `source_system`, `action`, and `result`. Additional clinical details must use references, not full duplicated records.
+
+Audit schema validation must reject any event missing `actor_id`, `event_time`, `correlation_id`, `from_state`, or `to_state`. Retention and deletion remain `[TODO: C-12]` pending Privacy/Security approval.
 
 The visit summary separates:
 

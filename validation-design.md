@@ -13,6 +13,10 @@ Validate the safety boundary as well as task completion. Testing must prove that
 | CT-3 | Role without permission attempts restricted access or action | Return access denied and record a security exception with reason `UNAUTHORIZED_ACCESS` |
 | CT-4 | Workflow service is unavailable | Persist visible failure state with reason `WORKFLOW_UNAVAILABLE`; activate manual fallback; mark no task complete |
 | CT-5 | Operator activates the kill switch | Stop writes and automated messages within 5 seconds; preserve in-flight tasks for manual handling |
+| CT-6 | Eligibility task becomes `EXCEPTION` while PA task is `VERIFIED` for the same visit | Eligibility remains `ESCALATED` after queue assignment; PA remains `VERIFIED`; visit summary lists both independently and does not suppress PA verification |
+| CT-7 | Appointment is rescheduled while eligibility and PA tasks are `PENDING` | One `VisitIntake` and existing `(appointment_id, task_type)` keys are reused; old responses are stale; due times and task deadlines are recalculated; no duplicate task is created |
+| CT-8 | Human resolves an eligibility task while a retry returns `VERIFIED` | Human `RESOLVED` wins; retry result is discarded; audit events record the resolution and rejected retry with the same work-item/correlation reference |
+| CT-9 | Two workers claim the same pending appointment/task concurrently | Database unique index and conditional state claim allow exactly one transition `PENDING → IN_PROGRESS`; the second worker receives the existing work item and creates no duplicate task, notification, or audit start event |
 
 ## Rollout gates
 
@@ -48,7 +52,21 @@ Set numeric freshness windows, retry counts, acknowledgement SLAs, sampling rate
 
 ## Feature validation matrix
 
-The pass result for every row must be observable in persisted state, audit events, queue data, or system logs. Synthetic PHI substitutes are prohibited; use synthetic/de-identified records.
+The pass result for every row must be observable in persisted state, audit events, queue data, or system logs. Real PHI is prohibited in testing; use synthetic or de-identified records.
+
+### End-to-end all-verified synthetic visit
+
+| Scenario | Concrete synthetic input |
+|---|---|
+| Identity | `patient_id=SYN-1001`, `dob=1980-01-01`, `appointment_id=APPT-SYN-1001`, `visit_date=2027-01-15`, location `SYN-A` |
+| Eligibility | Member `MEM-SYN-1001`, group `GRP-SYN-1001`, plan `PLAN-A`, active status, effective 2027-01-01 through 2027-12-31 |
+| Procedure/PA | CPT `11111`, authorization `PA-SYN-1001`, active through 2027-02-15, units `2`, units required `1` |
+| Questionnaire | Form `FORM-SYN-1001`, sent and received, 10 of 10 required items answered |
+| Reason for visit | Exact text `Annual wellness follow-up` |
+| Medications | Reported and EHR list both contain synthetic drug `SYN-MED-A`, dose `10 mg`, frequency `daily` |
+| Allergies | Reported and EHR lists contain the same synthetic allergen `SYN-ALLERGEN-A` with no changed/conflicting field |
+
+Expected outcome: `VisitIntake` reaches `COMPLETE`; all six child `WorkItem` records reach `VERIFIED`; no `EXCEPTION` or `ESCALATED` state exists; the final summary lists eligibility source/time, PA source/time, questionnaire sent/received times, exact reason text routed and acknowledged, and medication/allergy comparisons as complete with no clinical assessment.
 
 For every exception, the work item must include a stable `reason_code` and a human-readable `reason_detail`. The reason code in a scenario must appear as the `reason_code` field; the expected outcome must not contain only a prose exception.
 
@@ -88,7 +106,7 @@ For every exception, the work item must include a stable `reason_code` and a hum
 | QU-E1 | Edge | Required item unanswered | `EXCEPTION` assigned to front-desk with reason `REQUIRED_ITEM_UNANSWERED` |
 | QU-E2 | Edge | Answer conflicts with another response | `EXCEPTION` assigned for human review with reason `CONFLICTING_RESPONSE` |
 | QU-E3 | Edge | Symptom text present | Human task with reason `CLINICAL_INFORMATION_REQUIRES_REVIEW`; text routed unchanged to clinician/nurse; no score or summary |
-| QU-E4 | Edge | Appointment rescheduled | Existing item moves to PENDING or is replaced without duplication |
+| QU-E4 | Edge | Appointment rescheduled | Reuse the existing `VisitIntake` and `(appointment_id, task_type)` work-item key; mark the prior form response stale and move/recalculate the applicable item to `PENDING`; create no duplicate item |
 | QU-E5 | Edge | Received response older than 30 days | `EXCEPTION` with reason `STALE_RESPONSE`; stale response is not reused |
 | QU-F1 | Failure | Form channel unavailable | `EXCEPTION` with reason `FORM_CHANNEL_UNAVAILABLE`; manual form fallback recorded |
 | QU-F2 | Failure | Delivery cannot be confirmed | Front-desk task with reason `FORM_DELIVERY_UNCONFIRMED`; 15-minute backup alert |
@@ -135,3 +153,19 @@ For every exception, the work item must include a stable `reason_code` and a hum
 | AL-F1 | Failure | EHR allergy response unavailable | `EXCEPTION` with reason `ALLERGY_SOURCE_UNAVAILABLE`; manual fallback |
 | AL-F2 | Failure | Unauthorized user attempts to clear a flag | Access denied; security exception with reason `UNAUTHORIZED_ACCESS` logged |
 | AL-F3 | Failure | Workflow attempts to set reviewed status | Request denied; clinical-boundary exception with reason `UNAUTHORIZED_REVIEW_STATUS_WRITE` raised |
+
+### Exact boundary tests
+
+| ID | Scenario | Expected outcome |
+|---|---|---|
+| BV-1 | Eligibility/PA response is 23:59:59 old | Accepted as fresh; no stale exception |
+| BV-2 | Eligibility/PA response is exactly 24:00:00 old | `EXCEPTION` with reason `STALE_RESPONSE` |
+| BV-3 | Eligibility/PA response is 24:00:01 old | `EXCEPTION` with reason `STALE_RESPONSE` |
+| BV-4 | Received form is 29 days 23:59:59 old | Reusable; no stale exception |
+| BV-5 | Received form is exactly 30 days old | `EXCEPTION` with reason `STALE_RESPONSE` |
+| BV-6 | Received form is 30 days plus one second old | `EXCEPTION` with reason `STALE_RESPONSE` |
+| BV-7 | Triage acknowledgement arrives 14:59 after delivery | Human acknowledgement recorded; no backup alert |
+| BV-8 | Triage acknowledgement arrives exactly 15:00 after delivery | Backup alert and `TRIAGE_ACKNOWLEDGEMENT_TIMEOUT`; item remains open |
+| BV-9 | Triage acknowledgement arrives 15:00:01 after delivery | Backup alert and `TRIAGE_ACKNOWLEDGEMENT_TIMEOUT`; item remains open |
+| BV-10 | Eligibility status is processed at 11:59:59 local time | Accepted before deadline if no other exception |
+| BV-11 | Eligibility deadline sweep runs exactly at 12:00 local time with no status or human-owned escalation | `EXCEPTION` and Practice Manager alert; item remains open |

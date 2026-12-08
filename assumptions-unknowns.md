@@ -1,35 +1,37 @@
 # Deliverable 5 — Assumptions and Unknowns
 
 ## Assumptions & unknowns
-- 2 person each are allocated to front desk for clinic location A and B respectively
-- 8–10 minutes of intake work per visit, that is 24–30 staff-hours of work against about 28 productive hours available, with no slack for phones, check-in, or exceptions. 
-
-- 3 physicians per clinic
-- 1 Nurse per clinic for supporting Physician if needed
-- Athena health is the Patient management system used to store/retrive patient information
-- 1 Physician work as Practice Manager on Saturdays
-- Standard Appointments scheduled for 15 mins each 
-- Long appointments for 30 mins
-- we consider workload for 2 Physicians only for scheduling appointments on Saturday
-- Clinic opens from Monday to Friday 9:00am - 5:00pm and Saturday 9:00am to 1pm
+- `[Assumed: U-6]` Two front-desk staff are allocated to each clinic location.
+- `[Assumed: U-6]` Intake work is estimated at 8–10 minutes per visit. This estimate is not used for capacity math or production staffing until measured.
+- `[Assumed: U-6]` Three physicians are assigned to each clinic.
+- `[Assumed: U-6]` One nurse is assigned to each clinic to support physicians.
+- `[Assumed: U-1]` Athenahealth is the patient management system used to store and retrieve patient information.
+- `[Assumed: U-12]` One physician also acts as Practice Manager on Saturdays.
+- `[Assumed: U-11]` Standard appointments are scheduled for 15 minutes.
+- `[Assumed: U-11]` Long appointments are scheduled for 30 minutes.
+- `[Assumed: U-12]` Only two physicians are considered when scheduling Saturday appointments.
+- `[Assumed: U-12]` Clinic operating hours are Monday–Friday 09:00–17:00 and Saturday 09:00–13:00.
 
 
 No item below is treated as an established clinic fact unless it appears in the scenario. Resolve the production blockers before processing PHI.
 
-| ID | Unknown / working assumption | Why it matters | How to resolve / owner |
-|---|---|---|---|
-| U-1 | The practice may have access to supported athenahealth interfaces, but API availability and permitted scopes are unknown. | Determines whether appointment linkage and status display can be automated safely. | Confirm with athenahealth and the practice's integration administrator; document approved endpoints, scopes, write permissions, rate limits, and terms. |
-| U-2 | The separate eligibility tool's API, response semantics, and vendor agreement are unknown. | A response must be interpreted using authoritative field meanings; coverage cannot be guaranteed. | Vendor and billing/operations owner document interface, freshness, status meanings, error behavior, and contractual approval. |
-| U-3 | PA-required procedure mapping, authoritative PA source, and available PA fields are unknown. | Incorrect mapping or stale status could falsely present a procedure as authorized. | Billing/PA owner supplies and approves mappings and exception policy; validate representative cases against source records. |
-| U-4 | The designated human triage role, queue, backup, operating hours, and acknowledgement SLA are unknown. | Every reason for visit needs a clear, reliable human escalation path. | Clinical operations names accountable primary and backup roles per location and approves delivery/acknowledgement targets and downtime routing. |
-| U-5 | The definition and current rate of an intake miss, including the review window for medication and allergy changes, are unknown. | Needed to establish a credible baseline and assess improvement. | Practice manager and physicians agree operational definitions; measure both locations before agent action and record missing-data rules. |
-| U-6 | Front-desk time spent on intake, exception workload, and distribution across the six activities are not measured in the scenario. | Needed to set a realistic staff-time target and staffing plan. | Time-sample representative shifts at each location; separate routine work, exceptions, check-in, and unrelated duties. |
-| U-7 | HIPAA vendor status/BAAs, state-specific medical-records requirements, retention, deletion, and patient-notice obligations are unconfirmed. | Production use of PHI is not permitted until the practice has approved the complete data flow and obligations. | Privacy/security lead and qualified counsel review each vendor, data flow, retention schedule, and applicable state rules; document approvals. |
-| U-8 | Approved questionnaire, patient messaging channels, templates, identity verification, and consent/notice requirements are unknown. | Determines whether patient contact or form ingestion is permitted and safe. | Practice operations and privacy/security approve channel, exact template text, identity checks, response handling, and opt-out/fallback process. |
-| U-9 | Role definitions, minimum-necessary access, audit retention, and service-account administration are not supplied. | Required to prevent unauthorized access and attribute changes. | Practice administrator/security owner approves access matrix, credential management, log protection, and review cadence. |
-| U-10 | Hosting, workflow vendor, support model, backup, and disaster-recovery requirements are undecided; the practice has no AI infrastructure. | A production design must fit approved operations without introducing an unreviewed PHI processor. | Evaluate deterministic workflow options through procurement and security review. Initial release does not require an LLM; any later model proposal requires separate review and explicit approval before PHI use. |
-| U-11 | Existing appointment-change, cancellation, duplicate-visit, and late-booking workflows are unknown. | Work items and deadlines must stay aligned to the active appointment. | Front-desk lead maps lifecycle events and approves idempotency, cancellation, rescheduling, and late-visit rules. |
-| U-12 | Numerical targets, retry limits, data freshness windows, pilot cohort, and pause thresholds have not been agreed. | Arbitrary thresholds can create missed or noisy escalations. | Set these after baseline and workflow testing; document the accountable approver and remeasurement date. |
+| ID | Statement | Status | Owner | What breaks if wrong | Evidence | Due date | Blocking scope | Manual fallback |
+|---|---|---|---|---|---|---|---|---|
+| U-1 | Supported athenahealth interface availability and permitted scopes are unknown. | OPEN | Integration administrator | Appointment, appointment-status, EHR read/write behavior may be unavailable or unapproved. | Approved endpoint/scopes/terms record | 2026-12-31 | Appointment and clinical-source automation | Manual athenahealth workflow |
+| U-2 | Eligibility API, field semantics, response freshness, and vendor agreement are unknown. | OPEN | Billing/operations owner | Eligibility can be misclassified or guaranteed incorrectly. | Vendor contract and response test record | 2026-12-31 | Eligibility verification | Front-desk manual eligibility process |
+| U-3 | PA procedure mapping, PA source, units, and available fields are unknown. | OPEN | Billing/PA owner | A procedure may be falsely verified or escalated incorrectly. | Approved mapping table and source test record | 2026-12-31 | PA verification | Manual PA review |
+| U-4 | Triage role, queue, backup, hours, and acknowledgement SLA are unknown. | OPEN | Clinical operations owner | Stated reasons may lack accountable review or backup. | Approved role/queue/SLA record | 2026-12-31 | Reason-for-visit routing | Clinician/Nurse manual queue |
+| U-5 | Miss definition, medication/allergy review window, and baseline denominator are unknown. | OPEN | Practice manager | Pilot improvement cannot be measured consistently. | Baseline protocol and observed data | 2026-12-31 | Success measurement | Existing manual metric review |
+| U-6 | Front-desk intake time and exception workload are unmeasured. | OPEN | Practice manager | Staffing and staff-time targets may be wrong. | Representative time-study record | 2026-12-31 | Pilot staffing and economics | Existing manual scheduling |
+| U-7 | HIPAA/BAA, state records, retention, deletion, and notice obligations are unconfirmed. | OPEN | Privacy/security lead and counsel | Production PHI processing may be unlawful or noncompliant. | Legal/compliance approval record | 2026-12-31 | All production PHI flows | No production PHI processing |
+| U-8 | Questionnaire channel, templates, identity, consent, and messaging rules are unknown. | OPEN | Practice operations/privacy/security | Forms or patient messages may be sent without authorization. | Approved template/channel/consent record | 2026-12-31 | Questionnaire and patient communication | Staff-managed approved form |
+| U-9 | Role access, audit retention, and service-account administration are unspecified. | OPEN | Privacy/security administrator | Unauthorized access or insufficient audit evidence may occur. | Approved access matrix and credential record | 2026-12-31 | Work queue and integrations | Manual role-based process |
+| U-10 | Hosting vendor, support, backup, and disaster recovery are undecided. | OPEN | Practice manager/procurement | Workflow may lose data or lack an accountable service. | Architecture, vendor, and DR approval record | 2026-12-31 | Production hosting | Existing manual process |
+| U-11 | Appointment lifecycle rules for reschedule, cancellation, duplicate, and late booking are unknown. | OPEN | Front-desk lead | Stale or duplicate tasks may remain open. | Approved lifecycle/event specification | 2026-12-31 | Appointment/task synchronization | Staff cancel/recreate work manually |
+| U-12 | Numeric thresholds, retry limits, freshness windows, pilot cohort, and pause thresholds are unapproved. | OPEN | Practice manager | Configuration may cause false closure or noisy escalation. | Approved configuration record and test evidence | 2026-12-31 | Pilot and rollout | Existing manual thresholds/process |
+| U-13 | Appointment IDs remain stable across reschedule operations. | OPEN | Integration administrator | Rescheduling could create duplicate visits or orphan tasks. | Athenahealth reschedule event test record | 2026-12-31 | Appointment/task rescheduling | Staff reconcile and link tasks manually |
+| U-14 | EHR medication/allergy lists reflect the current clinical record or are stale for no more than 24 hours. | OPEN | Clinical operations and integration administrator | Comparisons may use outdated clinical values. | EHR timestamp/freshness test and clinical approval | 2026-12-31 | Medication/allergy comparison | Manual clinical record review |
+| U-15 | Submitted patient forms are complete and authoritative until a conflict, unanswered-required-item rule, or expiry rule applies. | OPEN | Practice operations owner | Partial or stale forms may be treated as complete. | Form completion/completeness test record | 2026-12-31 | Questionnaire verification | Staff obtains and validates the form manually |
 
 ## Release blockers
 
