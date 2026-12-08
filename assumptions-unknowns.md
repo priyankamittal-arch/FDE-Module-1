@@ -36,3 +36,35 @@ No item below is treated as an established clinic fact unless it appears in the 
 Do not process production PHI until U-1, U-2, U-4, U-7, and U-9 are resolved and documented. Do not enable PA verification, patient communication, or other dependent functions until their respective unknowns are resolved. If an unknown cannot be resolved, keep that function manual and visibly out of scope.
 
 The proposed measures and pilot gates are in [problem-statement.md](./problem-statement.md) and [validation-design.md](./validation-design.md).
+
+## Assumption decision records
+
+Every production assumption must be recorded with these fields:
+
+| Field | Required format |
+|---|---|
+| Status | OPEN, VALIDATED, APPROVED, or REJECTED |
+| Owner | Named role or person |
+| Evidence | Link or dated approval/test record |
+| Due date | ISO 8601 date |
+| Blocking scope | Exact feature or rollout gate affected |
+| Fallback | Exact manual behavior while unresolved |
+
+## Proposed build defaults
+
+These values are proposed for implementation and test design only. They are not approved clinic policy.
+
+| ID | Proposed default | Status | Validation / approval evidence required |
+|---|---|---|---|
+| C-1 | API timeout: 10 seconds | OPEN | Integration load test plus vendor and operations approval |
+| C-2 | Transient retries: 2 retries at 30 and 120 seconds | OPEN | Synthetic timeout/5xx/429 test plus operations approval |
+| C-3 | Eligibility and PA freshness: 24 hours | OPEN | Practice billing owner compares against source freshness |
+| C-4 | PA escalation deadline: 2 business days before visit | OPEN | Clinical and billing owner approve workflow cutoff |
+| C-5 | Triage acknowledgement SLA: 15 minutes during queue hours | OPEN | Shadow-mode delivery/acknowledgement evidence |
+| C-6 | Backup alert: 15 minutes after missed delivery or acknowledgement | OPEN | Queue failure test plus on-call owner approval |
+| C-7 | Baseline period: 10 weekdays, 5 at each location | OPEN | Practice manager approves schedule and denominator |
+| C-8 | Limited pilot: 2 weeks at one location | OPEN | Practice leadership approves cohort and rollback criteria |
+| C-9 | Weekly review sample: 30 completed and 30 unresolved items, or all items if fewer | OPEN | Privacy/security and operations approve minimum evidence |
+| C-10 | Pause trigger: 1 clinical-boundary breach, 1 inappropriate disclosure, or 3 unexplained record mismatches in 100 visits | OPEN | Incident and clinical governance approval |
+| C-11 | Queue fallback timeout: 5 seconds with 3 persisted retries | OPEN | Queue outage test |
+| C-12 | Audit retention: unresolved until privacy/security approval | OPEN | Privacy/security, counsel, and records owner approve |

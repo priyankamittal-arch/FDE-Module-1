@@ -20,16 +20,22 @@ A six-physician family medicine practice across two locations needs reliable, pe
 | [agent-specification.md](./agent-specification.md) | Workflow design, decision rules, state machines, escalation logic, and integration details |
 | [validation-design.md](./validation-design.md) | Validation approach, success metrics measurement, and rollout plan |
 | [assumptions-unknowns.md](./assumptions-unknowns.md) | Assumptions, unknowns, vendor approvals, and discovery plan |
+| [integration-spec-template.md](./integration-spec-template.md) | Required integration contract structure |
+| [integration-athenahealth.md](./integration-athenahealth.md) | athenahealth interface contract |
+| [integration-eligibility-tool.md](./integration-eligibility-tool.md) | Eligibility tool interface contract |
+| [integration-pa-system.md](./integration-pa-system.md) | PA system interface contract |
+| [integration-previsit-form.md](./integration-previsit-form.md) | Pre-visit form interface contract |
+| [integration-work-queue.md](./integration-work-queue.md) | Work queue interface contract |
 
 ## Design Boundary
 
-**The workflow may:**
+**The workflow autonomously performs:**
 - Retrieve approved administrative data (appointment details, insurance information, medication/allergy records)
 - Track task status and route exceptions to authorized people
 - Compare patient-reported data with EHR records for human review
 - Preserve the patient's stated reason for visit verbatim and route it to a human queue
 
-**The workflow may not:**
+**The workflow prohibits:**
 - Interpret questionnaire answers or medical information
 - Classify symptoms or assign urgency/acuity
 - Make clinical-record decisions or update the EHR
@@ -72,10 +78,10 @@ Each check produces a verified status or routes to an authorized human. Exceptio
 - Front-desk minutes spent on the six intake activities per visit
 
 **Pilot targets:**
-- ≥60% reduction in missed intake items
+- ≥50% reduction in missed intake items
 - ≥95% of scheduled-procedure visits have PA verified or escalated by deadline
-- ≥98% of visits have eligibility checked before visit day
-- ≥80% of escalations judged "worth staff’s time"
+- ≥98% of visits have eligibility checked by 12:00 local time on the visit day
+- 100% of actionable escalation samples must include one named owner, one due time, and one explicit exception reason
 - 100% of stated visit reasons reach human queue unmodified
 - 0 agent actions that constitute clinical judgment
 

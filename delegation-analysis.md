@@ -16,7 +16,7 @@ Delegate repeatable administrative coordination, not clinical interpretation. Th
 
 ## Task allocation
 
-| Intake activity | Agent may do | Human retains |
+| Intake activity | Agent autonomously performs | Human performs or approves |
 |---|---|---|
 | Insurance eligibility | Request a check through the approved eligibility tool; record response, timestamp, and source; flag inactive, conflicting, stale, unavailable, or non-matching results | Resolve exceptions, confirm patient/plan details, determine next administrative step; coverage is not guaranteed by the agent |
 | Prior authorization | For a procedure mapped by the practice to a PA requirement, retrieve available PA status and compare identifier, procedure/code, date window, and remaining units only where authoritative fields exist; create a task for missing, expired, mismatched, or inconclusive results | Confirm policy mapping and payer requirements; contact payer; make or submit renewal requests; resolve any ambiguity |
@@ -24,7 +24,7 @@ Delegate repeatable administrative coordination, not clinical interpretation. Th
 | Stated reason / triage | Preserve the text and any patient-selected category verbatim; route every stated reason to the designated human triage queue; record delivery and acknowledgement | A qualified human reviews the reason and assigns routine / urgent / same-day status and next steps |
 | Medication reconciliation | Display a field-level comparison of patient-reported information and the EHR list as an unreviewed discrepancy; route it to an authorized reconciler | Decide whether a medication record should change and make/document any clinical-record change |
 | Allergy review | Surface a new, changed, removed, unanswered, or conflicting allergy entry for human review | Interpret and resolve the allergy information; update the clinical record and reviewed status |
-| Patient communication | Send only approved, non-clinical templates through a practice-approved channel, if permitted; log delivery | Approve template and channel; handle free-text replies and any communication involving clinical information |
+| Patient communication | Send only an exact approved template through an approved channel after approval; log delivery | Approve template and channel; handle free-text replies and every clinical communication |
 | Exceptions and audit | Assign an owner, deadline, status, and escalation reason; retain action history; alert staff to failed or overdue work | Resolve the exception, reassign work, use downtime procedure, and determine whether a safety/privacy incident occurred |
 
 ## Human escalation path
@@ -41,8 +41,8 @@ Exceptions and clinical items route to specific roles based on the type of excep
 |---|---|---|
 | **Eligibility Issues** | Front-desk staff | Contact patient to verify/update insurance information; retry eligibility check if needed; escalate to practice manager if unresolved |
 | **PA Exceptions** (Missing, expired, mismatched, exhausted) | Front-desk staff | Speak with patient to confirm scheduled procedure; verify procedure details against authorization record; request authorization if permitted by practice policy or escalate to clinician for review |
-| **Clinical Review Items** (Questionnaire responses, medication changes, allergy discrepancies requiring interpretation) | Clinician/Nurse queue | Review for clinical significance; update clinical record if appropriate; flag for physician if urgent |
-| **Reason-for-Visit Triage** | Clinician/Nurse queue | Review stated reason preserved verbatim; assign routine/urgent/same-day classification under practice-approved protocol; route to appropriate physician schedule |
+| **Clinical Review Items** (Questionnaire responses, medication changes, allergy discrepancies requiring interpretation) | Clinician/Nurse queue | Review for clinical significance; update the clinical record only when authorized; route to physician under the practice-approved clinical protocol |
+| **Reason-for-Visit Triage** | Clinician/Nurse queue | Review stated reason verbatim; assign classification only under the practice-approved protocol; route to the appropriate physician schedule |
 
 **Assignment and SLA:**
 - Each exception is assigned to a named queue with an owner role, due time, and visibility of its status.

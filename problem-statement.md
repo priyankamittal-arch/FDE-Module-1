@@ -2,7 +2,7 @@
 
 ## Scenario
 
-A six-physician family medicine practice across two locations sees approximately 180 patients per day. Four front-desk staff coordinate intake for each visit: insurance eligibility, prior authorization (PA) for scheduled procedures, pre-visit questionnaire, reason-for-visit triage, medication reconciliation, and allergy-flag review. Physicians regularly find missed items during the visit, especially expired PAs and unreviewed medication changes.
+A six-physician family medicine practice across two locations schedules 180 patients per day. Four front-desk staff coordinate intake for each visit: insurance eligibility, prior authorization (PA) for scheduled procedures, pre-visit questionnaire, reason-for-visit triage, medication reconciliation, and allergy-flag review. Physicians regularly find missed items during the visit, especially expired PAs and unreviewed medication changes.
 
 The proposed workflow reduces administrative coordination while preserving three constraints:
 
@@ -73,14 +73,14 @@ The design assumes neither API availability nor compliance approval for athenahe
 
 ## Success measures
 
-First establish a baseline using a practice-approved observation period that covers both locations and representative weekdays. Targets below are proposals to agree after baseline measurement, not claims about current performance.
+Establish a baseline during 10 representative practice weekdays, including 5 weekdays at each location, before the pilot. Baseline measurement is not an agent success claim and must be completed before pilot targets are used to judge the pilot.
 
 | Measure | Baseline method | Proposed pilot target |
 |---|---|---|
 | Visits where a missed intake item is first discovered during the appointment (track expired/missing PA and unreviewed medication changes separately) | Weekly review of visit records and staff/physician reports using an agreed definition and denominator | Reduce the combined rate by at least 50% from baseline without increasing missed items in any subgroup |
-| Scheduled-procedure visits with PA status verified or explicitly escalated before the practice-agreed lead time | Timestamped work-item audit; report verified, escalated, and unresolved separately | At least 95% have verified status or a documented human-owned escalation by the agreed deadline |
-| Visits with eligibility status checked before the visit day | Eligibility-tool response and appointment timestamps | At least 98% checked, with unavailable/ambiguous results reported as exceptions, not verified |
-| Front-desk minutes spent on the six intake activities per visit | Time sample across both locations; separate routine work from exception handling | Reduction from baseline, with the numeric target set after time study |
+| Scheduled-procedure visits with PA status verified or explicitly escalated 2 business days before the visit | Timestamped work-item audit; report verified, escalated, and unresolved separately | At least 95% have verified status or a documented human-owned escalation by the deadline |
+| Visits with eligibility status checked before 12:00 local time on the visit day | Eligibility-tool response and appointment timestamps | At least 98% checked, with unavailable/ambiguous results reported as exceptions, not verified |
+| Front-desk minutes spent on the six intake activities per visit | Time sample across 10 representative shifts, 5 at each location | Set a numeric target after the baseline time study; until then the pilot must not report a target as met |
 | Stated visit reasons delivered to the designated human queue unmodified | Compare captured and queued text plus delivery/acknowledgement logs | 100% delivered unmodified; no reason is marked reviewed without a human action |
 | Agent clinical decisions or clinical-record changes | Weekly audit of workflow actions and access logs | Zero |
 | Exception handoff quality | Human reviewers label sampled escalations actionable / not actionable and record reason | Agree threshold after baseline; report volume and precision together |
