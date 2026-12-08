@@ -53,19 +53,19 @@ Four front-desk staff handle about 45 visits each per day.
 
 Missed or late intake items, especially expired prior authorizations and unreviewed medication changes, are discovered during the visit and create avoidable administrative work and delays.
 
-Intake runs at capacity, and the two failures physicians keep finding at the visit (expired prior auth, unreviewed medication change) are the checks most easily deferred when staff are busy. 
+Intake runs at capacity, and the two failures physicians waste their time to find issue (expired prior auth, unreviewed medication change are the checks most easily deferred when staff are busy). 
 
 These failures cause denied claims, rescheduled procedures, and visit delays. 
 
 ## Desired outcome
 
-Provide staff with a reliable, per-visit view of intake status, outstanding administrative work, owner, and source freshness before the appointment. Automate only approved, deterministic administrative steps. Route all clinical interpretation and unresolved information to authorized people.
+Staff has clear view of intake items status for each appointment, time to handle each item is reduced and the customer experience is clear communication with evidences of whats missing and hnext steps before the appointment. Automate only approved, deterministic administrative steps. Route all clinical interpretation and unresolved information to authorized people.
 
 This is not a request to automate clinical triage. In particular, the agent must not infer urgency from the visit reason, questionnaire, medication information, or allergy information. The patient's stated reason must be preserved and routed to a human without alteration, with ownership and acknowledgement visible to staff.
 
 ## Scope and boundaries
 
-**In scope:** approved retrieval of appointment and administrative data; eligibility and PA status checks where supported; checklist/status tracking; approved reminders; structured comparison of patient-reported and recorded medication/allergy data for human review; exception routing; audit and operational reporting.
+**In scope:** Approved retrieval of appointment and administrative data; eligibility and PA status checks where supported; checklist/status tracking;  structured comparison of patient-reported and recorded medication/allergy data for human review; exception routing; audit and operational reporting.
 
 **Out of scope:** diagnosis, symptom interpretation, urgency classification, treatment advice, clinical-record changes, autonomous PA submission, eligibility or coverage guarantees, and unapproved patient communications.
 

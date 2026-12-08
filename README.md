@@ -68,7 +68,7 @@ Each check produces a verified status or routes to an authorized human. Exceptio
 **Baseline metrics (measured before the agent operates):**
 - Visits where a missed intake item is found during the appointment (expired PA, unreviewed med change)
 - Scheduled-procedure visits with PA status verified before the agreed lead time
-- Visits with eligibility checked before the visit day
+- Visits with intake checked before the visit day
 - Front-desk minutes spent on the six intake activities per visit
 
 **Pilot targets:**

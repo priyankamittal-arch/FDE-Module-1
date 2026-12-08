@@ -89,12 +89,12 @@ Each visit creates one intake work item. The workflow processes the following st
 
 ```
                     ┌─────────────┐
-                    │   PENDING   │ ← Task created, awaiting processing
+                    │   PENDING   │ ← Task created on appointment scheduling, awaiting processing
                     └──────┬──────┘
                            │
                            ▼
                     ┌─────────────────┐
-                    │  IN-PROGRESS    │ ← Agent actively processing step
+                    │  IN-PROGRESS    │ ← Agent actively processing step as soon as task is created
                     └──┬──────────┬───┘
                        │          │
               Success   │          │ Issue/Ambiguity
@@ -150,8 +150,8 @@ To operationalize "retrieve the minimum necessary," each workflow step accesses 
 
 | Workflow Step | Required Fields | Source | Purpose |
 |---|---|---|---|
-| **Patient Check-in** | Patient ID, Name, DOB, Appointment ID, Appointment date/time, Scheduled provider, Visit location | athenahealth | Verify patient identity, confirm appointment details |
-| **Step 1: Eligibility** | Patient ID, Insurance ID, Group number, Member DOB, Service date (visit date) | athenahealth (patient record) + Eligibility tool (via approved API) | Query eligibility; record response |
+| **Patient Check-in** | Patient ID, Name, DOB, Appointment ID, Appointment date/time, Scheduled provider, Visit location | athenahealth | Verify patient identity, confirm appointment details | and checks for exceptions escalations. Trigger steps 1 to 6 for new appointment manually
+| **Step 1: Eligibility** | Patient ID, Insurance ID, Group number, Plan type, Member DOB, Service date (visit date) | athenahealth (patient record) + Eligibility tool (via approved API) | Query eligibility; record response |
 | **Step 2: Questionnaire** | Patient ID, Appointment ID, Form identifier, Completion timestamp | Pre-visit form system (approved channel) | Track form sent/received; retrieve responses for clinical review only |
 | **Step 3: PA Check** | Procedure code/CPT, Authorization ID (if on file), Service date range, Provider NPI, Facility identifier | athenahealth (appointment/procedure record) + PA system (approved source) | Retrieve authorization status and validity dates |
 | **Step 4: Reason-for-Visit** | Patient-stated reason (verbatim), Appointment reason (if populated) | athenahealth (appointment notes) or patient-provided via form | Preserve statement without modification for clinician review |
@@ -170,7 +170,7 @@ Each workflow step exchanges data with specific systems. No data is copied or re
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│                        Patient Check-in                            │
+│                        Patient Appointment created                        │
 └────────────────────────────────────────────────────────────────────┘
                               ↓
                    athenahealth (Read)
@@ -205,7 +205,7 @@ Preserve verbatim            for comparison              for comparison
                                   │                            │
                                   ↓                            ↓
         ┌───────────────────────────────────────────┐
-        │  ESCALATE EXCEPTIONS / ROUTE WORK ITEMS   │
+        │  ESCALATE EXCEPTIONS / ROUTE WORK ITEMS  to be checked on check-in │
         └───────────────────────────────────────────┘
                    ↓                     ↓
           Work Queue System       athenahealth (optional)
