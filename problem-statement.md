@@ -37,9 +37,8 @@ The brief is the scenario above plus the given facts below; there is no longer c
 **Note:** Everything in the second table is a sample-author calculation, proposed target, or design choice—not an established clinic fact. Targets are candidates to agree only after measuring a baseline. API availability, role ownership, SLAs, state-specific obligations, vendor agreements, and operational policies remain unknown and are tracked in [assumptions-unknowns.md](./assumptions-unknowns.md).
 
 ## Problem
-
+*Business Requirements:*
 The practice sees about 180 visits a day across 2 sites, which is about 30 per physician per day. 
-
 Each visit needs 6 intake checks as below, roughly 1,080 check-instances a day. 
 
 - Insurance eligibility verification
@@ -49,13 +48,13 @@ Each visit needs 6 intake checks as below, roughly 1,080 check-instances a day.
 - Medication reconciliation
 - Allergy-flag review
 
-Four front-desk staff handle about 45 visits each per day.
-
-Missed or late intake items, especially expired prior authorizations and unreviewed medication changes, are discovered during the visit and create avoidable administrative work and delays.
+Four front-desk staff handle about 45 visits each per day. the problem faced by business is Missed or late intake items, especially expired prior authorizations and unreviewed medication changes, are discovered during the visit and create avoidable administrative work and delays.
 
 Hypothesis: PA and medication checks are the items most often deferred under load. Test: tag missed items by task type during the 10-day baseline (C-7). 
-
 These failures cause denied claims, rescheduled procedures, and visit delays. 
+
+*User Requirements:*
+Front desk users struggle with finding details and a convoluted systems with no clear place to find things make then hard to find the status of each check. As staff, its important to get easy and fast details about each patient on check-in.
 
 ## Desired outcome
 
