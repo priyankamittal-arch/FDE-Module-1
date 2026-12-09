@@ -51,7 +51,7 @@ A six-physician family medicine practice across two locations needs reliable, pe
 ### Reference & Planning
 - **[DEFERRED-PHASE2.md](./DEFERRED-PHASE2.md)** — All Phase 2+ features (why deferred, implementation details, roadmap)
 - **[FULL-SPECIFICATION.md](./FULL-SPECIFICATION.md)** — Complete system design (reference only; includes all features MVP + deferred)
-- **[INDEX.md](./INDEX.md)** — Navigation guide (start here if new to this spec)
+
 
 ## Design Boundary
 

@@ -2,7 +2,7 @@
 
 **Purpose:** This document tracks all features, complexities, and nice-to-haves that are explicitly OUT of the pilot (MVP) scope and pushed to Phase 2+.
 
-**Reference:** See [MVP-SPECIFICATION.md](./MVP-SPECIFICATION.md) for what IS in Pilot.
+**Reference:** See agent-specification.md](./agent-specification.md) for what IS in Pilot.
 
 **Last updated:** 2026-12-09
 
