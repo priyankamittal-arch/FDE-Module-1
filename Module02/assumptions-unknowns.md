@@ -2,28 +2,7 @@
 # Deliverable 5 — Assumptions & Unknowns
 
 Format per item: assumption/unknown → why design depends on it → what breaks if wrong → how to validate.
-
----
-
-## Marked Assumptions (A-1 through A-15)
-
-| ID | Assumption | Validation Ref | Priority |
-|----|------------|----------------|----------|
-| A-1 | PAS SOAP endpoint returns policy status accurately (not stale) | U-1 | Critical |
-| A-2 | Adjuster certifications in CRM are current and complete | U-2 | High |
-| A-3 | CRM treats `source_report_id` as idempotency key (verify in sandbox) | U-3 | Critical |
-| A-4 | PAS response time p95 < 10 seconds under normal load | U-4 | Critical |
-| A-5 | Adjuster workload endpoint reflects real-time open claim count | U-5 | High |
-| A-6 | Mold sublimit and vacancy exclusion language is consistent across policy types | U-6 | High |
-| A-7 | Phone transcripts arrive within 5 minutes of call completion | U-7 | Medium |
-| A-8 | Specialist queue SLA & prioritization (FIFO, severity, deadline, surge handling) | U-16 | High |
-| A-9 | Concurrent duplicate detection: first claim wins, second marked DUPLICATE_HELD | U-17 | High |
-| A-10 | Confidence score re-calibration cadence (quarterly/monthly/after 1K claims) | U-18 | High |
-| A-11 | Specialist can edit draft acknowledgments within defined scope (fields/tone/free-form) | U-19 | Medium |
-| A-12 | Evidence versioning: immutability rules, retention period, deletion rules | U-20 | Medium |
-| A-13 | Adjuster PTO data source (real-time sync vs. batch vs. manual) and freshness | U-21 | High |
-| A-14 | Feedback loop for model improvement: triggers, capture method, action thresholds | U-22 | Medium |
-| A-15 | Idempotency key lifetime: forever, claim lifetime, or 30 days | U-23 | High |
+Marked Assumptions (A-1 through A-15) are available in agent-specification.md
 
 Each assumption is explained in detail in the Technical Unknowns section below.
 
@@ -93,13 +72,6 @@ Spec estimates 20-30% of SLA-breached claims resubmit. Figure derived from bench
 
 ---
 
-**U-10 — Injury keyword list is complete.**
-Severity classification uses 60+ keywords to detect injury claims.
-*If wrong:* Claimant uses unlisted language ("got banged up") → injury claim misclassified as MEDIUM.
-*Validate:* Run keyword list against 200 historical injury claims. Measure recall. **[Flagged]**
-
----
-
 **U-11 — API call budget is feasible within 90-second SLA.**
 Happy path requires 6-10 API calls per claim:
 
@@ -118,38 +90,31 @@ Happy path requires 6-10 API calls per claim:
 ---
 
 **U-12 — LLM costs are acceptable at scale.**
-D-1 extraction requires generative model for every FNOL. Estimated token usage:
-
-| Channel | Volume | Tokens/Claim | Daily Tokens |
-|---------|--------|--------------|--------------|
-| Email (50%) | 150 claims | ~1,000 | 150,000 |
-| Phone (25%) | 75 claims | ~1,300 | 97,500 |
-| Web (25%) | 75 claims | ~150 | 11,250 |
-| **Total** | **300 claims** | — | **~260,000** |
-
-At $0.003/1K tokens (Claude 3.5 Sonnet input): **~$78/day** or **~$2,300/month** for extraction alone.
-D-4 severity inference (non-keyword cases) adds unknown cost.
-*Total estimate:* $120-180/day ($3,600-5,400/month) at 300 claims/day.
-*If wrong (phone transcripts longer, more retries):* Costs scale to $400-600/day at 1,000 claims/day.
-*Validate:* Run 100-claim pilot, measure actual token consumption. **[Unbudgeted — add to cost model]**
+D-1 extraction and D-4 severity classification require LLM calls for unstructured input.
+Pragmatic estimate: $0.30–$0.50 per claim (see problem-statement.md Business Case).
+*Validate:* Run 100-claim pilot, measure actual cost per extraction. **[Pilot measurement required]**
 
 ---
 
-**U-13 — HITL volume allows 50-60% straight-through processing.**
-Escalation rate depends on data quality and threshold tuning:
+**U-13 — HITL volume allows 60% straight-through processing target.** *(A-13)*
+Escalation rate depends on data quality and threshold tuning. Target: ≤ 40% escalation rate.
 
-| Escalation Trigger | Estimated Rate | Daily Volume (300 claims) |
-|--------------------|----------------|---------------------------|
-| HIGH severity (>$5,000 or injury) | ~15% | 45 claims |
-| COVERAGE_AMBIGUOUS | ~5% | 15 claims |
-| POLICY_FAILED | ~3% | 9 claims |
-| DUPLICATE_HELD | ~2% | 6 claims |
-| CONFIDENCE_LOW | ~5% | 15 claims |
-| **Total Escalations** | **~30%** | **~90 claims** |
-| **Straight-Through** | **~70%** | **~210 claims** |
+Escalation triggers (any one triggers escalation):
+- HIGH severity candidate (D-4)
+- Coverage ambiguity or exclusion flag (D-3)
+- Policy lookup failure (D-2)
+- Duplicate candidate (D-5)
+- Required field missing or low-confidence (D-1)
+- No eligible adjuster (D-6)
 
-*If wrong (escalation rate is 40%+):* 120 specialist reviews/day ÷ 2-hour SLA = 60 reviews/hour = 1 review/minute across team. At 15 mins/review average, need 15 specialists just for HITL — more than current 12-person team.
-*Validate:* Run shadow mode on 100 claims. Measure actual escalation triggers. **[Flagged — capacity planning dependency]**
+*Design dependency:* Escalation rate is the primary capacity lever. 
+- At 40% escalation: 120 escalations/day ÷ 15 min/escalation = 30 hrs needed; 12 specialists × 8 hrs × 85% util = 81.6 hrs available → 51 hrs headroom (63%)
+- At 50% escalation: 150 escalations/day ÷ 15 min/escalation = 37.5 hrs needed → SLA pressure, no headroom
+- At 30% escalation: 90 escalations/day → 45+ hrs headroom, but may indicate under-detection (quality risk)
+
+*If wrong (escalation rate >50% or <25%):* Capacity planning fails (too much HITL) or quality fails (too much STP, missed escalations).
+*Validate:* Run shadow mode on 100+ claims. Measure actual escalation rate against each trigger. **[Flagged — capacity planning dependency]**
+*Note:* Component rates (12% HIGH + 5% coverage + 3% policy, etc.) are operational telemetry, not design inputs. Measure empirically in pilot; spec does not decompose.
 
 ---
 
@@ -190,23 +155,10 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 *If wrong:* Unclear behavior on concurrent submissions → duplicates either merged silently or escalated unpredictably → compliance & customer satisfaction risk.
 *Validate:* Confirm with Claims leadership, Risk/Compliance. Load test concurrency scenario (10 simultaneous identical submissions). **[Flagged — dedup safety]**
 
----
-
-**U-18 — Confidence Score Re-Calibration.** *(A-10)*
-*Design dependency:* Re-calibration cadence affects model accuracy over time and downstream escalation rates.
-*Key questions:*
-- How often should extraction accuracy be reviewed? (Quarterly, monthly, after every 1,000 claims?)
-- What's the target accuracy goal? (Current extraction ≥90%? ≥95%? ≥98%?)
-- Scheduled review, or when accuracy drops below threshold?
-- Specialist overrides only, or also claims routed incorrectly but not escalated?
-- Who owns re-training? (Data science? Ops? Underwriting?)
-
-*If wrong:* Model accuracy drifts over time → escalation rate increases silently → specialist overload develops gradually, undetected.
-*Validate:* Confirm with Data science leadership, Ops leadership. Run 100-claim pilot, track extraction accuracy before/after first re-calibration cycle. **[Assumed]**
 
 ---
 
-**U-19 — Specialist Acknowledgment Editing.** *(A-11)*
+**U-18 — Specialist Acknowledgment Editing.** *(A-10)*
 *Design dependency:* Edit scope and audit trail affect specialist flexibility, compliance, and quality control.
 *Key questions:*
 - What can specialists edit in draft acks? Template field values only (claimant name, adjuster, dates) | Field values + limited text (tone adjustments within guidelines) | Full free-form customization
@@ -219,7 +171,7 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 
 ---
 
-**U-20 — Evidence Versioning & Retention.** *(A-12)*
+**U-19 — Evidence Versioning & Retention.** *(A-11)*
 *Design dependency:* Immutability and retention rules affect audit trail, legal hold compliance, and storage costs.
 *Key questions:*
 - What's immutable? (Attachments always immutable? Extracted data can change if specialist corrects?)
@@ -232,7 +184,7 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 
 ---
 
-**U-21 — Adjuster PTO Data Source & Freshness.** *(A-13)*
+**U-20 — Adjuster PTO Data Source & Freshness.** *(A-12)*
 *Design dependency:* PTO data freshness affects routing accuracy; stale data may assign claims to unavailable adjusters.
 *Key questions:*
 - Data source: Where does PTO come from? (HR system real-time sync? Daily batch? Manual Ops entry?)
@@ -245,7 +197,7 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 
 ---
 
-**U-22 — Feedback Loop for Model Improvement.** *(A-14)*
+**U-21 — Feedback Loop for Model Improvement.** *(A-13)*
 *Design dependency:* Feedback mechanism drives extraction accuracy improvement; without it, model quality stagnates.
 *Key questions:*
 - Feedback triggers: What counts as feedback? (Specialist override? Adjuster complaints? Incorrect routing later detected?)
@@ -258,7 +210,7 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 
 ---
 
-**U-23 — Idempotency Key Lifetime.** *(A-15)*
+**U-22 — Idempotency Key Lifetime.** *(A-14)*
 *Design dependency:* Key lifetime affects recovery design; too short risks duplicate operations, too long bloats state storage.
 *Key questions:*
 - Which operations must be idempotent? (CRM create ✅, send ack ✅, DMS store ✅; any others?)
@@ -280,8 +232,8 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 | **Critical** | U-4 (PAS response time) | 90s happy path | IT + performance logs |
 | **Critical** | U-13 (HITL volume) | Capacity planning | Shadow mode pilot |
 | **Critical** | U-16 (Queue SLA) | Specialist workload | Ops + shadow mode |
-| **Critical** | U-20 (Evidence retention) | Legal compliance | Legal/Compliance |
-| **Critical** | U-23 (Idempotency keys) | Recovery safety | Engineering test |
+| **Critical** | U-19 (Evidence retention) | Legal compliance | Legal/Compliance |
+| **Critical** | U-22 (Idempotency keys) | Recovery safety | Engineering test |
 | **High** | U-2 (Adjuster certs) | Routing accuracy | HR + CRM audit |
 | **High** | U-6 (Exclusion language) | Coverage accuracy | Underwriting + policy docs |
 | **High** | U-10 (Keyword list) | Severity accuracy | Historical claims sample |
@@ -289,7 +241,6 @@ Routing automation (FA) applies only to LOW/MEDIUM. HIGH requires specialist sel
 | **High** | U-17 (Duplicate detection) | Safety | Concurrency test |
 | **High** | U-21 (PTO freshness) | Routing accuracy | HR + Ops audit |
 | **Medium** | U-5, U-7, U-8, U-9 | Various | Ops + CRM queries |
-| **Medium** | U-18 (Re-calibration cadence) | Model accuracy | Data science review |
-| **Medium** | U-19 (ACK editing) | Quality control | Communications test |
-| **Medium** | U-22 (Feedback loop) | Improvement velocity | Data science + Ops |
+| **Medium** | U-18 (ACK editing) | Quality control | Communications test |
+| **Medium** | U-21 (Feedback loop) | Improvement velocity | Data science + Ops |
 | **Low** | U-11, U-14, U-15 | Capacity tuning | Historical data queries |

@@ -1,0 +1,123 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-12-11",
+  "owned_by": "Claims Ops + Engineering",
+  "review_cadence": "quarterly or when certifications change",
+  "skill_requirements": {
+    "AUTO_COLLISION": [
+      "AUTO_DAMAGE"
+    ],
+    "AUTO_COLLISION_HIGH": [
+      "AUTO_DAMAGE",
+      "AUTO_TOTAL_LOSS"
+    ],
+    "AUTO_THEFT": [
+      "AUTO_DAMAGE"
+    ],
+    "AUTO_GLASS": [
+      "AUTO_DAMAGE"
+    ],
+    "AUTO_COMPREHENSIVE": [
+      "AUTO_DAMAGE"
+    ],
+    "WATER_DAMAGE": [
+      "PROPERTY_DAMAGE",
+      "WATER_MITIGATION"
+    ],
+    "FIRE_DAMAGE": [
+      "PROPERTY_DAMAGE"
+    ],
+    "WIND_HAIL": [
+      "PROPERTY_DAMAGE"
+    ],
+    "THEFT_BURGLARY": [
+      "PROPERTY_DAMAGE",
+      "THEFT_INVESTIGATION"
+    ],
+    "VANDALISM_PROPERTY": [
+      "PROPERTY_DAMAGE"
+    ],
+    "BODILY_INJURY": [
+      "LIABILITY_CLAIMS",
+      "BODILY_INJURY"
+    ],
+    "PROPERTY_DAMAGE_LIABILITY": [
+      "LIABILITY_CLAIMS"
+    ],
+    "PERSONAL_INJURY": [
+      "LIABILITY_CLAIMS"
+    ],
+    "FLOOD": [
+      "PROPERTY_DAMAGE",
+      "CATASTROPHE"
+    ],
+    "HURRICANE": [
+      "CATASTROPHE",
+      "WIND_HAIL"
+    ],
+    "TORNADO": [
+      "CATASTROPHE",
+      "WIND_HAIL"
+    ],
+    "LIGHTNING": [
+      "PROPERTY_DAMAGE"
+    ],
+    "EQUIPMENT_BREAKDOWN": [
+      "PROPERTY_DAMAGE"
+    ],
+    "LOSS_OF_USE": [
+      "PROPERTY_DAMAGE"
+    ],
+    "MEDICAL_PAYMENTS": [
+      "MEDICAL_PAYMENTS"
+    ],
+    "OTHER": [
+      "GENERAL"
+    ]
+  },
+  "weights": {
+    "skill_match": 0.30,
+    "jurisdiction_match": 0.25,
+    "workload_balance": 0.25,
+    "availability": 0.15,
+    "geographic_proximity": 0.05
+  },
+  "workload_threshold": 35,
+  "routing_constraints": {
+    "skill_match": {
+      "type": "hard",
+      "description": "Adjuster must have all required certifications for damage_category"
+    },
+    "jurisdiction_match": {
+      "type": "hard",
+      "description": "Adjuster must hold license in claimant's incident state"
+    },
+    "availability": {
+      "type": "hard",
+      "description": "Adjuster must not be on PTO, leave, or outside current shift"
+    },
+    "workload_balance": {
+      "type": "soft",
+      "description": "Prefer adjusters with open_claims < workload_threshold; used for scoring among qualified adjusters"
+    },
+    "geographic_proximity": {
+      "type": "soft",
+      "description": "For field inspection claims, prefer adjusters in same region as incident"
+    }
+  },
+  "tiebreaker_rules": [
+    {
+      "rank": 1,
+      "rule": "Highest composite score"
+    },
+    {
+      "rank": 2,
+      "rule": "If tied, fewest open claims"
+    },
+    {
+      "rank": 3,
+      "rule": "If still tied, lowest adjuster_id (deterministic)"
+    }
+  ],
+  "notes": "Hard constraints must be met for routing. Soft constraints score qualified adjusters. Workload is a selection criterion, not a disqualifier. Claims with no qualifying adjuster escalate to ROUTING_FAILED; specialist assigns."
+}

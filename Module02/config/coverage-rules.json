@@ -1,0 +1,85 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-12-11",
+  "owned_by": "Underwriting team",
+  "review_cadence": "semi-annual or on policy form update",
+  "auto_confirmable_categories": [
+    "WATER_DAMAGE",
+    "AUTO_COLLISION",
+    "FIRE_DAMAGE",
+    "THEFT_BURGLARY"
+  ],
+  "exclusion_keywords": {
+    "WATER_DAMAGE": {
+      "keywords": [
+        "flood",
+        "surface water",
+        "sewer backup",
+        "gradual leak",
+        "maintenance",
+        "neglect",
+        "seepage",
+        "water below grade"
+      ],
+      "policy_forms": [
+        "HO-3",
+        "HO-5",
+        "DP-3"
+      ],
+      "last_updated": "2026-02-28",
+      "source": "Underwriting manual Section 4.2 + policy forms"
+    },
+    "AUTO_COLLISION": {
+      "keywords": [
+        "racing",
+        "commercial use",
+        "unlicensed driver",
+        "intentional",
+        "uninsured motorist"
+      ],
+      "policy_forms": [
+        "PAP",
+        "Commercial Auto"
+      ],
+      "last_updated": "2026-01-15",
+      "source": "Underwriting manual Section 5.1"
+    },
+    "FIRE_DAMAGE": {
+      "keywords": [
+        "arson",
+        "intentional",
+        "vacant",
+        "unoccupied > 60 days"
+      ],
+      "policy_forms": [
+        "HO-3",
+        "HO-5"
+      ],
+      "last_updated": "2026-03-01",
+      "source": "Underwriting manual Section 4.3"
+    },
+    "THEFT_BURGLARY": {
+      "keywords": [
+        "unlocked door",
+        "keys in vehicle",
+        "unattended",
+        "employee theft",
+        "open window"
+      ],
+      "policy_forms": [
+        "HO-3",
+        "HO-5"
+      ],
+      "last_updated": "2026-02-15",
+      "source": "Underwriting manual Section 4.4"
+    }
+  },
+  "policy_status_mapping": {
+    "ACTIVE": "COVERAGE_CONFIRMABLE",
+    "GRACE_PERIOD": "ESCALATE",
+    "LAPSED": "ESCALATE",
+    "CANCELLED": "ESCALATE",
+    "PENDING_CANCELLATION": "ESCALATE"
+  },
+  "notes": "Categories not in auto_confirmable_categories always escalate to COVERAGE_AMBIGUOUS. Agent never denies coverage. Adding categories requires Underwriting sign-off and exclusion keyword mapping."
+}

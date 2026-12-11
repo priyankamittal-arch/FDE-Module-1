@@ -35,7 +35,7 @@
 
 ## Entity & state model
 
-`FNOLReport` — `id` (UUID), `source` enum `[EMAIL, PHONE, WEB]`, `policy_id` (nullable until identified), `claimant_name`, `incident_date`, `damage_category` enum (21 values + `UNCLASSIFIED`), `estimated_amount` (nullable), `severity` enum `[LOW, MEDIUM, HIGH]`, `flags[]` (evidence annotations), `confidence_scores{}`, `evidence[]`, `created_at`/`updated_at` (ISO 8601 UTC), `sla_deadline`, **`last_committed_state` (enum or null; state before AGENT_ERROR, used to anchor recovery — null if no error)**, **`failed_operation` (string or null; operation name that failed, e.g., "PAS_LOOKUP", "CRM_CLAIM_CREATE", used to identify what to retry — null if no error)**, **`resume_state` (enum or null; state to resume from after recovery; defaults to last_committed_state if not explicitly overridden — null if no error)**, **`triggers_crossed[]` (list of trigger codes matched in D-4 severity classification; values: `INJURY_KEYWORDS`, `FATALITY_KEYWORDS`, `LIABILITY_INDICATORS`, `HIGH_DAMAGE_CATEGORY`, `AMBIGUOUS_HARM`, `MISSING_AMOUNT` — populated only for HIGH escalations to show specialist which rules fired; empty if no HIGH triggers matched)**.
+`FNOLReport` — `id` (UUID), `source` enum `[EMAIL, PHONE, WEB]`, `policy_id` (nullable until identified), `claimant_name`, `incident_date`, `damage_category` enum (21 values + `UNCLASSIFIED`), `estimated_amount` (nullable), `severity` enum `[LOW, MEDIUM, HIGH]`, `flags[]` (evidence annotations), `confidence_scores{}`, `evidence[]`, `created_at`/`updated_at` (ISO 8601 UTC), `sla_deadline`, **`last_committed_state` (enum or null; state before AGENT_ERROR, used to anchor recovery — null if no error)**, **`failed_operation` (string or null; operation name that failed, e.g., "PAS_LOOKUP", "CRM_CLAIM_CREATE", used to identify what to retry — null if no error)**, **`resume_state` (enum or null; state to resume from after recovery; defaults to last_committed_state if not explicitly overridden — null if no error)**, **`triggers_crossed[]` (list of trigger codes matched during classification; populated for ALL escalations, never for straight-through claims; values from D-4 severity rules: `INJURY_KEYWORDS`, `FATALITY_KEYWORDS`, `LIABILITY_INDICATORS`, `HIGH_DAMAGE_CATEGORY`, `AMOUNT_MISSING`, `AMOUNT_HIGH`; additional codes: `COVERAGE_EXCLUSION`, `POLICY_FAILED`, `DUPLICATE_CANDIDATE`, `REQUIRED_FIELD_MISSING`, `NO_ELIGIBLE_ADJUSTER` from D-1–D-6 as applicable; empty only for straight-through (no escalation))**.
 
 **Damage categories and their families:**
 
@@ -145,7 +145,18 @@ Extract from unstructured input: `policy_number`, `claimant_name`, `incident_dat
 
 **Required fields:** `policy_number`, `claimant_name`, `incident_date`, `damage_category`.
 
-**Confidence scoring:** Each extracted field (from email/phone unstructured text) carries a confidence score (0.00–1.00). Web form structured fields carry confidence 1.0. Scores are model-generated and re-calibrated quarterly against specialist overrides. If confidence < 0.85 for any required field → escalate for verification. For Web form input confidence will be always 1
+**Extraction confidence (structural, not model-judged):**
+
+| Signal | Confidence |
+|--------|------------|
+| Web form field populated | 1.0 |
+| Regex match on known pattern (policy number format, date format, phone number) | 0.95 |
+| Single unambiguous extraction from unstructured text | 0.85 |
+| Multiple candidate extractions or ambiguous context | 0.70 |
+| No extraction possible | 0.0 |
+
+Confidence < 0.85 on any required field → escalate to relevant hold state.
+Confidence scores are deterministic from extraction method, not model self-assessment.
 
 ### D-2 Policy Lookup
 
@@ -155,7 +166,8 @@ Resolve `policy_number` against legacy Policy Administration System (SOAP).
 |-----------|--------|
 | Exact match in PAS | Proceed, retrieve coverage details, deductibles, exclusions, 36-month claims history |
 | Fuzzy match: exactly one candidate with score ≥ 0.90 | Proceed with `POLICY_FUZZY` flag |
-| Multiple candidates or best score < 0.90 | `POLICY_FAILED`, escalate; **never guess a policy** |
+| Fuzzy match: zero candidates with score ≥ 0.90 | `POLICY_FAILED`, escalate |
+| Fuzzy match: two or more candidates with score ≥ 0.90 | `POLICY_FAILED`, escalate with all candidates for disambiguation |
 | PAS unavailable (timeout > 10s after 3 retries) | `POLICY_FAILED`, escalate with `SYSTEM_UNAVAILABLE` reason; claim enters manual queue |
 | Policy not found in PAS | `POLICY_FAILED`, escalate; may be invalid policy number or data entry error |
 
@@ -165,29 +177,25 @@ Resolve `policy_number` against legacy Policy Administration System (SOAP).
 
 ### D-3 Coverage Validation
 
-Compare `damage_category` against policy coverage terms.
+Compare `damage_category` against policy coverage terms using configuration-driven rules.
 
-| Condition | Action |
-|-----------|--------|
-| Damage category in [WATER_DAMAGE, AUTO_COLLISION, FIRE_DAMAGE, THEFT_BURGLARY], policy active, no exclusion keywords detected | `COVERAGE_CONFIRMED`, proceed |
-| Policy in grace period (premium overdue < 30 days) | `COVERAGE_AMBIGUOUS`, escalate with policy status |
-| Policy lapsed, cancelled, or pending cancellation | `COVERAGE_AMBIGUOUS`, escalate; agent never denies coverage |
-| Exclusion keyword detected in `incident_description` | Transition to `COVERAGE_AMBIGUOUS` and set `COVERAGE_EXCLUSION`; escalate with exclusion language and incident description |
-| Coverage sublimit applies AND estimated_amount ≤ sublimit (e.g., $8K claim, $10K mold sublimit) | Set `COVERAGE_SUBLIMIT` flag; `COVERAGE_CONFIRMED` with sublimit noted in evidence; proceed with claim and evidence payload showing sublimit to adjuster |
-| Coverage sublimit applies AND estimated_amount exceeds sublimit OR amount unknown (e.g., claim amount unclear vs. $10K mold sublimit) | Set `COVERAGE_SUBLIMIT` flag; transition to `COVERAGE_AMBIGUOUS`; specialist confirms whether sublimit applies and records it before proceeding |
-| Damage category not covered by policy type | Transition to `COVERAGE_AMBIGUOUS`; escalate; agent never denies coverage |
+**Coverage validation logic:**
 
-**Exclusion keywords by damage category (complete ruleset needed before auto-confirmation):**
+1. Load `config/coverage-rules.json` → `auto_confirmable_categories[]` and `exclusion_keywords{}`
+2. If `damage_category` NOT in `auto_confirmable_categories` → `COVERAGE_AMBIGUOUS`
+3. If `damage_category` in `auto_confirmable_categories`:
+   - Check `exclusion_keywords[damage_category]` against `incident_description`
+   - Any keyword match → `COVERAGE_AMBIGUOUS` with `COVERAGE_EXCLUSION` flag
+   - No keyword match AND policy active → `COVERAGE_CONFIRMED`
+4. Policy not active (lapsed, grace period, cancelled) → `COVERAGE_AMBIGUOUS`
 
-| Category | Exclusion triggers (escalate if detected) | Status |
-|----------|---|---|
-| WATER_DAMAGE | "flood", "surface water", "sewer backup" (unless endorsement), "gradual leak", "maintenance", "neglect" | Complete; auto-confirm if no keywords match |
-| AUTO_COLLISION | "racing", "commercial use", "unlicensed driver", "intentional" | Complete; auto-confirm if no keywords match |
-| FIRE_DAMAGE | "arson", "intentional", "vacant > 60 days" | Complete; auto-confirm if no keywords match |
-| THEFT_BURGLARY | "unlocked", "keys in vehicle", "employee theft" (unless endorsement) | Complete; auto-confirm if no keywords match |
-| All other categories (AUTO_THEFT, AUTO_GLASS, BODILY_INJURY, PROPERTY_DAMAGE_LIABILITY, EQUIPMENT_BREAKDOWN, LOSS_OF_USE, etc.) | Exclusion rules not yet defined | ESCALATE all to specialist for coverage confirmation |
+**Rule:** `COVERAGE_CONFIRMED` is reachable only for damage categories in `config/coverage-rules.json` → `auto_confirmable_categories[]`, and only when: (1) policy is active, (2) damage category is covered on the policy, and (3) no exclusion keywords match the incident description. For every other damage category — those not in the auto-confirmable list — the agent immediately escalates to `COVERAGE_AMBIGUOUS`. 
 
-**Rule:** `COVERAGE_CONFIRMED` is reachable only for WATER_DAMAGE, AUTO_COLLISION, FIRE_DAMAGE, and THEFT_BURGLARY, and only when: (1) policy is active, (2) damage category is covered on the policy, and (3) no exclusion keywords match the incident description. For every other damage category — AUTO_THEFT, AUTO_GLASS, AUTO_VANDALISM, AUTO_COMPREHENSIVE, WIND_HAIL, VANDALISM_PROPERTY, BODILY_INJURY, PROPERTY_DAMAGE_LIABILITY, PERSONAL_INJURY, FLOOD, HURRICANE, TORNADO, LIGHTNING, EQUIPMENT_BREAKDOWN, LOSS_OF_USE, MEDICAL_PAYMENTS, UNCLASSIFIED — the agent immediately escalates to `COVERAGE_AMBIGUOUS` regardless of exclusion-keyword outcome. Agent never determines that an exclusion applies or denies coverage.
+**Agent never confirms coverage for categories not in config.**
+**Agent never denies coverage.**
+
+Default config ships with 4 categories: WATER_DAMAGE, AUTO_COLLISION, FIRE_DAMAGE, THEFT_BURGLARY.
+Adding categories requires Underwriting sign-off and exclusion keyword mapping.
 
 ### D-4 Severity Classification
 
@@ -200,17 +208,22 @@ Compare `damage_category` against policy coverage terms.
 | >$5,000 | HIGH |
 
 
-**Severity escalation triggers (override amount-based default upward, never downward):**
+**Severity escalation triggers (configuration-driven):**
 
-| Trigger | Escalate To | Rationale |
-|---------|-------------|-----------|
-| Injury keywords detected ("hurt", "injured", "injury", "pain", "hospital", "ambulance", "medical", "emergency", "trauma", "unconscious", "critical", etc.) | HIGH | Bodily injury requires immediate attention |
-| Fatality keywords detected ("death", "died", "fatal", "deceased", "killed") | HIGH | Highest priority, requires senior handling |
-| Liability indicators ("sued", "lawsuit", "attorney", "negligence", "liable", "at fault", "my fault") | HIGH minimum | Legal exposure requires experienced adjuster |
-| `damage_category` in [BODILY_INJURY, PROPERTY_DAMAGE_LIABILITY] | HIGH minimum | Liability claims require specialist handling |
-| Ambiguous harm narrative: incident description contains harm/impact/loss language but no injury/fatality/liability keywords match **AND** LLM sentiment analysis detects urgency/severity cues (e.g., "pretty messed up", "really bad", "critical situation", "extensive damage") | ESCALATE to specialist | Fail-safe-upward; LLM analyzes narrative tone, emotional language, and damage descriptors to detect severity signals keyword lists miss. Specialist determines if HIGH. |
-| Estimated amount missing AND incident description suggests major loss (LLM context analysis: keywords like "totaled", "completely destroyed", "major damage", "significant loss", etc.) | ESCALATE to specialist | Fail-safe-upward when amount unknown; LLM contextual understanding identifies major-loss narrative cues (not just threshold keywords). Cannot classify severity reliably without amount. |
-| Estimated amount missing AND narrative **lacks** major-loss indicators (LLM detects neutral/routine tone: "minor issue", "small dent", "routine repair", etc.) | ESCALATE to specialist | Fail-safe-upward; cannot determine severity reliably without amount, even if narrative tone is routine. When amount is missing, escalate regardless of narrative tone to prevent under-classification. |
+| Condition | Severity | Rule Source |
+|-----------|----------|-------------|
+| `estimated_amount < $1,000` AND no escalation keywords | LOW | Amount threshold |
+| `estimated_amount $1,000–$5,000` AND no escalation keywords | MEDIUM | Amount threshold |
+| `estimated_amount > $5,000` | HIGH candidate | Amount threshold |
+| Any keyword from `config/keywords-severity.json` → `injury` | HIGH candidate | Config file |
+| Any keyword from `config/keywords-severity.json` → `fatality` | HIGH candidate | Config file |
+| Any keyword from `config/keywords-severity.json` → `liability` | HIGH candidate | Config file |
+| `damage_category` in [BODILY_INJURY, PROPERTY_DAMAGE_LIABILITY] | HIGH candidate | Category rule |
+| `estimated_amount` missing or null | ESCALATE | Cannot classify without amount |
+
+**No sentiment analysis. No LLM judgment on severity.** 
+Keywords match or they don't. Amount exists or it doesn't. 
+Missing amount always escalates — agent never infers severity from narrative tone.
 
 **The agent can never assign HIGH finally — only propose (Deliverable 2 #7).** Every HIGH candidate is escalated with evidence payload; specialist confirms before expedited handling triggers.
 After specialist confirmation, record the confirmed severity and resume at `CLASSIFIED`; only then run duplicate detection. A confirmed HIGH claim proceeds through `DEDUP_CLEAR` to `ROUTING_HELD` for specialist adjuster selection.
@@ -219,7 +232,7 @@ After specialist confirmation, record the confirmed severity and resume at `CLAS
 
 Runs after D-4 (severity known).
 
-**Candidate definition:** Same `policy_id` + same `damage_category` + same `incident_date`  + open claim created < 72 hours ago.
+**Candidate definition:** Same `policy_id` + same `damage_category` + same `incident_date`  + open claim created strictly less than 72 hours ago (< 72h, not ≤ 72h). A claim created at exactly 72:00:00.000 ago is NOT a duplicate candidate.
 
 **"Open claim" definition:** An open claim is either:
 - A CRM claim record (created after ROUTED transition) that has not been closed, cancelled, denied, or merged — i.e., any active claim record in the CRM system
@@ -240,65 +253,100 @@ Reservations count as open for all D-5 decisions until they transition to a CRM 
 
 ### D-6 Adjuster Routing (LOW/MEDIUM)
 
-**Routing factors and weights:**
-
-| Factor | Weight | Rule |
-|--------|--------|------|
-| Skill match | 0.30 | `damage_category` → required adjuster certifications (see table below) |
-| Jurisdiction match | 0.25 | Claimant state → adjuster must hold license in that incident state |
-| Workload balance | 0.25 | Current open claims < 35; prefer adjusters with fewer open claims |
-| Availability | 0.15 | Not on PTO, not on leave, shift currently active |
-| Geographic proximity | 0.05 | For field inspection claims, prefer adjusters in same region |
-
-**Skill match table:**
-
-| Damage Category Family | Required Certification |
-|------------------------|------------------------|
-| Auto | `AUTO_DAMAGE`, `AUTO_TOTAL_LOSS` (if estimated > $15K) |
-| Property (Water, Fire, Wind) | `PROPERTY_DAMAGE`, `WATER_MITIGATION` (water claims) |
-| Liability | `LIABILITY_CLAIMS`, `BODILY_INJURY` (if injury involved) |
-| Weather (Flood, Hurricane) | `CATASTROPHE`, `FLOOD_CERTIFIED` |
-| Theft/Burglary | `PROPERTY_DAMAGE`, `THEFT_INVESTIGATION` |
+**Routing algorithm:**
+1. Load `config/routing-rules.json` → `skill_requirements{}`, `weights{}`, `workload_threshold`
+2. For each adjuster, calculate composite score:
+   - Skill match (weight 0.30): Does adjuster have required certifications for `damage_category`?
+   - Jurisdiction match (weight 0.25): Does adjuster hold license in claimant's state?
+   - Workload balance (weight 0.25): Current open claims < threshold (default 35)?
+   - Availability (weight 0.15): Not on PTO, not on leave, shift active?
+   - Geographic proximity (weight 0.05): For field claims, is adjuster in same region?
+3. Select highest-scoring qualifying adjuster; tiebreak by lowest adjuster ID
 
 **Routing decision:**
 
 | Condition | Action |
 |-----------|--------|
 | Multiple adjusters qualify | Select highest composite score |
-| Two adjusters qualify with same composite score | Select adjuster with fewer open claims |
-| Two adjusters tie on both composite score and open-claims count | Select adjuster with lowest adjuster ID (deterministic tiebreaker) |
+| Two adjusters tie on composite score | Select adjuster with fewer open claims |
+| Two adjusters tie on composite score AND open claims | Select adjuster with lowest adjuster ID (deterministic) |
 | Exactly one adjuster qualifies | Assign |
-| No adjuster qualifies on skill, jurisdiction, **or** availability (not on PTO/leave, shift currently active) — workload is a selection criterion among qualified adjusters, not a disqualifier | `ROUTING_FAILED`, escalate with reason (which constraint failed: skill, jurisdiction, or availability) and claim details; specialist assignment transitions to `ROUTED` |
+| No adjuster qualifies on skill, jurisdiction, or availability | `ROUTING_FAILED`, escalate with reason (which constraint failed) and claim details; specialist assignment transitions to `ROUTED` |
 | HIGH severity | Never auto-route; after duplicate clearance transition to `ROUTING_HELD`, include top 3 candidates for specialist selection; selection transitions to `ROUTED` |
 
-**Routing is fully rule-based once severity and damage category are established.** A wrong LOW/MEDIUM route is a reassignment, not a coverage failure.
+**Routing configuration:** `config/routing-rules.json`
+
+```json
+{
+  "skill_requirements": {
+    "AUTO_COLLISION": ["AUTO_DAMAGE"],
+    "AUTO_COLLISION_HIGH": ["AUTO_DAMAGE", "AUTO_TOTAL_LOSS"],
+    "AUTO_THEFT": ["AUTO_DAMAGE"],
+    "AUTO_GLASS": ["AUTO_DAMAGE"],
+    "AUTO_COMPREHENSIVE": ["AUTO_DAMAGE"],
+    "WATER_DAMAGE": ["PROPERTY_DAMAGE", "WATER_MITIGATION"],
+    "FIRE_DAMAGE": ["PROPERTY_DAMAGE"],
+    "WIND_HAIL": ["PROPERTY_DAMAGE"],
+    "THEFT_BURGLARY": ["PROPERTY_DAMAGE", "THEFT_INVESTIGATION"],
+    "VANDALISM_PROPERTY": ["PROPERTY_DAMAGE"],
+    "BODILY_INJURY": ["LIABILITY_CLAIMS", "BODILY_INJURY"],
+    "PROPERTY_DAMAGE_LIABILITY": ["LIABILITY_CLAIMS"],
+    "PERSONAL_INJURY": ["LIABILITY_CLAIMS"]
+  },
+  "weights": {
+    "skill_match": 0.30,
+    "jurisdiction_match": 0.25,
+    "workload_balance": 0.25,
+    "availability": 0.15,
+    "geographic_proximity": 0.05
+  },
+  "workload_threshold": 35
+}
+```
+
+Agent applies routing algorithm using config values.
+Spec defines algorithm, not data.
+Owned by: Claims Ops + Engineering
 
 ### D-7 Acknowledgment Generation (LOW/MEDIUM)
 
-**Template selection:**
+**Acknowledgment generation:**
 
-| Damage Category | Severity | Template |
-|-----------------|----------|----------|
-| AUTO_* | LOW | `auto_minor_ack` |
-| AUTO_* | MEDIUM | `auto_standard_ack` |
-| WATER_DAMAGE, FIRE_DAMAGE | LOW/MEDIUM | `property_damage_ack` (empathetic tone) |
-| THEFT_*, VANDALISM_* | LOW/MEDIUM | `theft_vandalism_ack` |
-| Other | LOW/MEDIUM | `general_ack` |
+1. Load `config/templates-email.json`
+2. Match template by: `damage_category_family` + `severity` → `template_id`
+3. Populate `required_fields` from `FNOLReport`
+4. If any `required_field` missing → fail generation, escalate
+5. Queue for send (LOW/MEDIUM) or hold for approval (HIGH)
 
-**Required fields in every acknowledgment:**
-- Claimant name
-- Claim number
-- Assigned adjuster name and contact
-- Expected claim processing timeframe (based on severity: LOW = 48h, MEDIUM = 24h)
-- Next steps (based on damage category)
-- Missing information requests (if any, from D-1)
+**Template contract (required in every template):**
+- `claimant_name`, `claim_id`, `adjuster_name`, `adjuster_contact`
+- `expected_contact_hours` (derived from severity: config maps severity → hours; default LOW = 48h, MEDIUM = 24h)
+- `next_steps` (template-defined per damage category)
+- `missing_information_requests` (if any, from D-1)
+
+Template content, tone guidance, and legal approval are configuration, not specification.
 
 **Constraints:**
-- Model cannot deviate from approved templates; model selects and populates, never free-generates
-- LOW/MEDIUM acknowledgments are queued for send immediately after routing (ack payload staged). Claim remains in `ROUTED` state; transition to `ACK_SENT` only after CRM confirms send success. If send fails, record `AGENT_ERROR` and retry safely using the idempotency key `source_report_id + "_ack_send"` (see Integration contracts); repeated POSTs with same key will not send duplicate emails. **`ROUTED` for LOW/MEDIUM = "ack held in draft, pending CRM send confirmation."**
-- HIGH/injury/fatality acknowledgments are drafted after routing and held in `ACK_HELD` for specialist review and approval before send. **`ACK_HELD` = "ack held in draft, pending specialist approval."**
-- Specialist reviews the draft in the queue, optionally edits it, and approves it; unapproved drafts remain in `ACK_HELD`. After CRM confirms send, transition to `ACK_SENT`.
-- All acknowledgments logged to DMS with approval status and approver ID
+- Agent selects template from config; never free-generates or deviates from approved template text
+
+**LOW/MEDIUM acknowledgment flow:**
+- After routing (ROUTED state), ack payload is written to local durable queue immediately.
+- Background job POSTs to CRM `POST /api/v1/communications` with idempotency key `source_report_id + "_ack_send"`.
+- On CRM success (201 or 200) → claim transitions to `ACK_SENT`.
+- On CRM failure (timeout, 5xx) → claim remains `ROUTED`, retry with backoff.
+- **State meaning:** `ROUTED` for LOW/MEDIUM = "claim routed to adjuster, ack payload queued and pending CRM send confirmation."
+- If send fails after retries, escalate to specialist with `AGENT_ERROR`; ack payload preserved for manual send.
+
+**HIGH/injury/fatality acknowledgment flow:**
+- After routing (ROUTED state), ack payload is written to specialist review queue.
+- Specialist reviews draft, optionally edits (within scope defined in template), and explicitly approves.
+- **State meaning:** `ACK_HELD` = "ack drafted and held pending specialist approval."
+- After specialist approval, CRM send proceeds. On CRM success → claim transitions to `ACK_SENT`.
+- Unapproved drafts remain in `ACK_HELD`; specialist may revise and re-approve.
+
+**All acknowledgments:**
+- Logged to DMS with approval status and approver ID
+- Never sent before specialist approval (HIGH) or successful CRM POST (LOW/MEDIUM)
 
 ---
 
@@ -377,6 +425,102 @@ Reservations count as open for all D-5 decisions until they transition to a CRM 
 
 **Retrieve document:** `GET /api/v1/documents/{id}`
 - Used to attach evidence to escalation payloads
+
+### LLM Extraction Service (Internal or External)
+
+**Extract fields:** `POST /api/v1/extract`
+- Request: `{source_type: EMAIL|PHONE|WEB, raw_input: string, extraction_schema: string}`
+- Response: `{fields: {field_name: {value: string, candidates: string[], extraction_method: string}}, raw_input_hash: string}`
+- `extraction_method` returns: `REGEX_MATCH` | `SINGLE_EXTRACTION` | `MULTIPLE_CANDIDATES` | `NO_EXTRACTION`
+- Timeout: 30s
+- Retry: 2, backoff 5/10s
+- Fallback: `INTAKE_HELD` with raw input preserved
+
+**Configuration file:** `config/extraction-schema.json`
+- Defines required fields, regex patterns for known formats, field-specific instructions
+- Owned by: Engineering + Claims Ops
+- Hot-reload: Yes
+
+Agent does not specify prompts, model selection, or extraction logic. 
+LLM service is a black box that returns structured extractions with method metadata.
+Agent applies confidence rules (Section D-1) based on `extraction_method` returned.
+Delete from spec: All references to "LLM sentiment analysis," "LLM context analysis," "model-generated." Replace with explicit escalation rules.
+
+### Integration Examples (Minimal)
+
+**CRM Create Claim Request:**
+```json
+POST /api/v1/claims
+Content-Type: application/json
+Authorization: Bearer {oauth_token}
+
+{
+  "policy_id": "HO-2847561",
+  "claimant_name": "John Smith",
+  "incident_date": "2024-01-15",
+  "damage_category": "AUTO_COLLISION",
+  "severity": "LOW",
+  "adjuster_id": "ADJ-1234",
+  "source_report_id": "RPT-UUID-HERE",
+  "evidence_refs": ["DOC-001", "DOC-002"]
+}
+```
+
+**CRM Create Claim Response (201):**
+```json
+{
+  "claim_id": "CLM-9876543",
+  "status": "ROUTED"
+}
+```
+
+**PAS Policy Lookup Request:**
+```xml
+POST /PolicyService.asmx
+Content-Type: text/xml
+SOAPAction: "GetPolicyDetails"
+
+<soap:Envelope>
+  <soap:Header>
+    <wsse:Security>
+      <wsse:UsernameToken>
+        <wsse:Username>{username}</wsse:Username>
+        <wsse:Password>{password}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </soap:Header>
+  <soap:Body>
+    <GetPolicyDetails>
+      <PolicyNumber>HO-2847561</PolicyNumber>
+    </GetPolicyDetails>
+  </soap:Body>
+</soap:Envelope>
+```
+
+**PAS Policy Lookup Response (200):**
+```xml
+<soap:Envelope>
+  <soap:Body>
+    <GetPolicyDetailsResponse>
+      <Policy>
+        <PolicyNumber>HO-2847561</PolicyNumber>
+        <Status>ACTIVE</Status>
+        <EffectiveDate>2023-01-01</EffectiveDate>
+        <ExpirationDate>2024-12-31</ExpirationDate>
+        <Coverages>
+          <Coverage>
+            <Type>AUTO_COLLISION</Type>
+            <Limit>50000</Limit>
+            <Deductible>500</Deductible>
+          </Coverage>
+        </Coverages>
+      </Policy>
+    </GetPolicyDetailsResponse>
+  </soap:Body>
+</soap:Envelope>
+```
+
+Full schemas: `schemas/crm-api.json`, `schemas/pas-wsdl.xml` (external to spec).
 
 ---
 
@@ -464,175 +608,21 @@ Reservations count as open for all D-5 decisions until they transition to a CRM 
 
 ---
 
+## Appendix A: Configuration Files Reference
 
+Configuration content is external to this spec and owned by domain teams.
+Schema definitions are in the `schemas/` directory.
 
----
+| File | Contents | Owner | Update Cadence |
+|------|----------|-------|----------------|
+| `config/keywords-severity.json` | Injury, fatality, liability keyword arrays | Underwriting | Quarterly |
+| `config/keywords-exclusions.json` | Exclusion keywords by damage category | Underwriting | Semi-annual |
+| `config/routing-rules.json` | Skill requirements, routing weights | Claims Ops | Quarterly |
+| `config/templates-email.json` | Email acknowledgment templates | Communications + Legal | As needed (requires legal approval) |
+| `config/extraction-schema.json` | Field extraction rules, patterns | Engineering | Monthly |
+| `config/coverage-rules.json` | Auto-confirmable categories, sublimit rules | Underwriting | Semi-annual |
 
-## Appendix A: Reference Data — Keywords, Categories, Templates
-
-### A-1: Severity Classification Keywords (Configuration File: `config/keywords-severity.json`)
-
-**NOT in spec. Maintained by:** Underwriting + Legal team
-
-**Configuration file format:**
-```json
-{
-  "injury": {
-    "keywords": ["hurt", "injured", "injury", ...],
-    "count": 60,
-    "last_updated": "2026-03-15",
-    "updated_by": "underwriting@company.com",
-    "source": "Medical terminology + LLM sentiment detection override audit",
-    "review_cadence": "quarterly"
-  },
-  "fatality": {
-    "keywords": ["death", "died", "fatal", ...],
-    "count": 15,
-    "last_updated": "2026-01-20",
-    "review_cadence": "semi-annual"
-  },
-  "liability": {
-    "keywords": ["sued", "lawsuit", "attorney", ...],
-    "count": 25,
-    "last_updated": "2026-02-10",
-    "updated_by": "legal@company.com",
-    "review_cadence": "semi-annual"
-  }
-}
-```
-
-**Agent loads at startup:** Agent reads `config/keywords-severity.json` on initialization. If file missing or corrupted, agent fails startup with clear error message. Hot-reload on file change (no restart required).
-
-**Pre-deployment validation:** Underwriting runs 200 historical injury/fatality/liability claims against keyword lists. Target ≥ 90% recall (% of true injury claims caught). Gap → escalate to specialist before deployment.
-
-**Maintenance responsibility:** Underwriting team owns this file. Updates trigger re-validation before commit. Audit log tracks all changes (who, when, why).
-
----
-
-### A-2: Exclusion Keywords by Damage Category (Configuration File: `config/keywords-exclusions.json`)
-
-**NOT in spec. Maintained by:** Underwriting team
-
-**Configuration file format:**
-```json
-{
-  "WATER_DAMAGE": {
-    "keywords": ["flood", "surface water", "sewer backup", ...],
-    "count": 25,
-    "policy_forms": ["HO-3", "HO-5", "DP-3"],
-    "last_updated": "2026-02-28",
-    "updated_by": "underwriting@company.com",
-    "source": "Underwriting manual Section 4.2 + policy forms",
-    "review_cadence": "semi-annual or on form update"
-  },
-  "AUTO_COLLISION": {
-    "keywords": ["racing", "commercial use", "unlicensed driver", ...],
-    "count": 15,
-    "policy_forms": ["PAP", "Commercial Auto"],
-    "last_updated": "2026-01-15",
-    "source": "Underwriting manual Section 5.1"
-  },
-  "FIRE_DAMAGE": {
-    "keywords": ["arson", "intentional", "vacant", ...],
-    "count": 12,
-    "policy_forms": ["HO-3", "HO-5"],
-    "last_updated": "2026-03-01",
-    "source": "Underwriting manual Section 4.3"
-  },
-  "THEFT_BURGLARY": {
-    "keywords": ["unlocked door", "keys in vehicle", "unattended", ...],
-    "count": 12,
-    "policy_forms": ["HO-3", "HO-5"],
-    "last_updated": "2026-02-15",
-    "source": "Underwriting manual Section 4.4"
-  }
-}
-```
-
-**Agent loads at startup:** Agent reads `config/keywords-exclusions.json`. If missing, agent fails startup with error message.
-
-**Pre-deployment validation:** Underwriting maps exclusion language across all active policy forms (8-12 forms). Ensures consistency: same exclusion concept uses same keywords across forms. Document any form-specific variants in comments field.
-
-**Maintenance responsibility:** Underwriting team owns this file. Updates trigger re-validation. Any policy form update (HO-3 revision, etc.) triggers keyword review. Audit log tracks changes.
-
----
-
-### A-3: Damage Categories Enum (21 + UNCLASSIFIED = 22 values)
-
-**In spec (line 38, Entity model):** Enum defined here; NOT a configuration file. Hardcoded in schema.
-
-```
-damage_category enum [
-  AUTO_COLLISION, AUTO_THEFT, AUTO_VANDALISM, AUTO_GLASS, AUTO_COMPREHENSIVE,
-  WATER_DAMAGE, FIRE_DAMAGE, WIND_HAIL, THEFT_BURGLARY, VANDALISM_PROPERTY,
-  BODILY_INJURY, PROPERTY_DAMAGE_LIABILITY, PERSONAL_INJURY,
-  FLOOD, HURRICANE, TORNADO, LIGHTNING,
-  EQUIPMENT_BREAKDOWN, LOSS_OF_USE, MEDICAL_PAYMENTS, OTHER,
-  UNCLASSIFIED
-]
-```
-
-**Usage:** Agent extracts `damage_category` from D-1 LLM inference. If confidence < 0.85 or multiple candidates, set `UNCLASSIFIED` and escalate to `CLASSIFICATION_HELD`. Schema validation rejects out-of-enum values at database layer.
-
-**Change process:** To add/remove categories, requires code change + data migration. Coordinate with Underwriting, Routing (D-6 skill tables), Templates (D-7).
-
----
-
-### A-4: Acknowledgment Templates (Configuration Files: `config/templates-*.json`)
-
-**NOT in spec. Maintained by:** Communications + Legal team
-
-**Configuration file structure:** One file per channel:
-- `config/templates-email.json` — HTML + plain-text variants
-- `config/templates-sms.json` — 160-char limit versions
-- `config/templates-ivr.json` — Phone script format
-
-**Template file format (example: templates-email.json):**
-```json
-{
-  "auto_minor_ack": {
-    "trigger": "AUTO_* + LOW severity",
-    "tone": "Straightforward, reassuring",
-    "template": "Dear {{claimant_name}},\n\nThank you for reporting...",
-    "required_fields": ["claimant_name", "claim_id", "adjuster_name", "adjuster_contact", "expected_contact_time"],
-    "optional_fields": ["missing_information"],
-    "last_updated": "2026-02-01",
-    "updated_by": "communications@company.com",
-    "legal_approved": true,
-    "legal_approved_by": "legal@company.com",
-    "legal_approved_date": "2026-02-01"
-  },
-  "auto_standard_ack": { ... },
-  "property_damage_ack": { ... },
-  "theft_vandalism_ack": { ... },
-  "general_ack": { ... },
-  "high_injury_draft": {
-    "trigger": "Any category + HIGH or injury keywords",
-    "tone": "Urgent, compassionate",
-    "template": "...",
-    "approval_required": true,
-    "approval_state_transition": "ACK_HELD"
-  }
-}
-```
-
-**Agent template selection rule (D-7):**
-```
-Match damage_category + severity → select template from config
-Populate required_fields from FNOLReport
-Reject if any required field missing
-Never deviate from template text
-```
-
-**Agent loads at startup:** Agent reads all template config files. If any file missing, corrupted, or unapproved (`legal_approved != true`), agent fails startup with error. Hot-reload on file change.
-
-**Pre-deployment validation:** Communications + Legal team:
-1. Write all templates in template config files
-2. Legal reviews and signs off (`legal_approved = true`)
-3. Communications tests field population across all damage/severity combinations
-4. Agent loads and validates schema before go-live
-
-**Maintenance responsibility:** Communications team owns template content. Any template update requires Legal re-approval before commit. Audit log tracks all changes.
+Spec does not define configuration content. Configuration files are validated before deployment.
 
 ---
 
@@ -668,9 +658,8 @@ The following assumptions anchor the design. Each assumption is explained in det
 | A-7 | Phone transcripts arrive within 5 minutes of call completion | U-7 | Medium |
 | A-8 | Specialist queue SLA & prioritization (FIFO, severity, deadline, surge handling) | U-16 | High |
 | A-9 | Concurrent duplicate detection: first claim wins, second marked DUPLICATE_HELD | U-17 | High |
-| A-10 | Confidence score re-calibration cadence (quarterly/monthly/after 1K claims) | U-18 | High |
-| A-11 | Specialist can edit draft acknowledgments within defined scope (fields/tone/free-form) | U-19 | Medium |
-| A-12 | Evidence versioning: immutability rules, retention period, deletion rules | U-20 | Medium |
-| A-13 | Adjuster PTO data source (real-time sync vs. batch vs. manual) and freshness | U-21 | High |
-| A-14 | Feedback loop for model improvement: triggers, capture method, action thresholds | U-22 | Medium |
-| A-15 | Idempotency key lifetime: forever, claim lifetime, or 30 days | U-23 | High |
+| A-10 | Specialist can edit draft acknowledgments within defined scope (fields/tone/free-form) | U-18 | Medium |
+| A-11 | Evidence versioning: immutability rules, retention period, deletion rules | U-19 | Medium |
+| A-12 | Adjuster PTO data source (real-time sync vs. batch vs. manual) and freshness | U-20 | High |
+| A-13 | Feedback loop for model improvement: triggers, capture method, action thresholds | U-21 | Medium |
+| A-14 | Idempotency key lifetime: forever, claim lifetime, or 30 days | U-22 | High |

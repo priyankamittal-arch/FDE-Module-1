@@ -1,0 +1,112 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-12-11",
+  "owned_by": "Engineering + Claims Ops",
+  "hot_reload": true,
+  "fields": {
+    "policy_number": {
+      "type": "string",
+      "required": true,
+      "extraction_method": "REGEX_MATCH",
+      "patterns": [
+        "^[A-Z]{2}-\\d{7}$",
+        "^[A-Z]{3}-\\d{6}$"
+      ],
+      "confidence_threshold": 0.85,
+      "instructions": "Match against known policy number formats. Fallback to fuzzy match if no exact regex match."
+    },
+    "claimant_name": {
+      "type": "string",
+      "required": true,
+      "extraction_method": "SINGLE_EXTRACTION",
+      "confidence_threshold": 0.85,
+      "instructions": "Extract from sender (email) or caller ID (phone) or form field (web). Handle name variations, titles."
+    },
+    "incident_date": {
+      "type": "date",
+      "required": true,
+      "extraction_method": "REGEX_MATCH",
+      "patterns": [
+        "\\d{4}-\\d{2}-\\d{2}",
+        "\\d{2}/\\d{2}/\\d{4}",
+        "\\b(yesterday|today)\\b"
+      ],
+      "confidence_threshold": 0.85,
+      "instructions": "Normalize to ISO 8601 (YYYY-MM-DD). Handle relative dates (yesterday, 3 days ago). Resolve ambiguous dates by context."
+    },
+    "damage_category": {
+      "type": "enum",
+      "enum_values": [
+        "AUTO_COLLISION",
+        "AUTO_THEFT",
+        "AUTO_VANDALISM",
+        "AUTO_GLASS",
+        "AUTO_COMPREHENSIVE",
+        "WATER_DAMAGE",
+        "FIRE_DAMAGE",
+        "WIND_HAIL",
+        "THEFT_BURGLARY",
+        "VANDALISM_PROPERTY",
+        "BODILY_INJURY",
+        "PROPERTY_DAMAGE_LIABILITY",
+        "PERSONAL_INJURY",
+        "FLOOD",
+        "HURRICANE",
+        "TORNADO",
+        "LIGHTNING",
+        "EQUIPMENT_BREAKDOWN",
+        "LOSS_OF_USE",
+        "MEDICAL_PAYMENTS",
+        "OTHER",
+        "UNCLASSIFIED"
+      ],
+      "required": true,
+      "extraction_method": "MULTIPLE_CANDIDATES",
+      "confidence_threshold": 0.85,
+      "instructions": "Return up to 3 candidate categories with confidence scores. If confidence < 0.85, return UNCLASSIFIED and escalate to CLASSIFICATION_HELD."
+    },
+    "estimated_amount": {
+      "type": "currency",
+      "required": false,
+      "extraction_method": "REGEX_MATCH",
+      "patterns": [
+        "\\$[0-9,]+(?:\\.[0-9]{2})?",
+        "[0-9,]+\\s(?:dollars|USD)"
+      ],
+      "confidence_threshold": 0.85,
+      "instructions": "Extract currency amounts. If missing or null, severity classification escalates. No inference from narrative."
+    },
+    "incident_description": {
+      "type": "string",
+      "required": true,
+      "max_length": 5000,
+      "extraction_method": "SINGLE_EXTRACTION",
+      "confidence_threshold": 0.95,
+      "instructions": "Capture full incident narrative. Truncate at 5000 chars, flag NOTES_TRUNCATED if truncated. Never paraphrase or summarize."
+    },
+    "contact_info": {
+      "type": "object",
+      "required": false,
+      "fields": {
+        "email": {
+          "type": "string",
+          "extraction_method": "REGEX_MATCH",
+          "pattern": "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}"
+        },
+        "phone": {
+          "type": "string",
+          "extraction_method": "REGEX_MATCH",
+          "pattern": "\\(?\\d{3}\\)?[-.]?\\d{3}[-.]?\\d{4}"
+        }
+      },
+      "confidence_threshold": 0.90,
+      "instructions": "Extract all available contact methods. Store as-is for claimant follow-up."
+    }
+  },
+  "extraction_method_definitions": {
+    "REGEX_MATCH": "Match input against predefined regex patterns; confidence determined by pattern specificity",
+    "SINGLE_EXTRACTION": "Single unambiguous extraction from unstructured text; confidence 0.85",
+    "MULTIPLE_CANDIDATES": "Multiple candidate extractions or ambiguous context; return candidates with scores; confidence 0.70",
+    "NO_EXTRACTION": "No extraction possible; confidence 0.0"
+  }
+}

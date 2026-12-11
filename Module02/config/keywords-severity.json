@@ -1,0 +1,78 @@
+{
+  "injury": {
+    "keywords": [
+      "hurt",
+      "injured",
+      "injury",
+      "pain",
+      "hospital",
+      "ambulance",
+      "medical",
+      "emergency",
+      "trauma",
+      "unconscious",
+      "critical",
+      "broken",
+      "fracture",
+      "laceration",
+      "wound",
+      "bleeding",
+      "emergency room",
+      "ER",
+      "intensive care",
+      "ICU",
+      "surgery",
+      "surgical",
+      "hospitalized",
+      "admitted"
+    ],
+    "count": 24,
+    "last_updated": "2026-12-11",
+    "updated_by": "engineering@company.com",
+    "source": "Medical terminology + claims domain knowledge",
+    "review_cadence": "quarterly"
+  },
+  "fatality": {
+    "keywords": [
+      "death",
+      "died",
+      "fatal",
+      "deceased",
+      "killed",
+      "dead",
+      "perished",
+      "fatally",
+      "mortality"
+    ],
+    "count": 9,
+    "last_updated": "2026-12-11",
+    "updated_by": "engineering@company.com",
+    "source": "Claims domain knowledge",
+    "review_cadence": "semi-annual"
+  },
+  "liability": {
+    "keywords": [
+      "sued",
+      "lawsuit",
+      "attorney",
+      "negligence",
+      "liable",
+      "liable",
+      "at fault",
+      "my fault",
+      "their fault",
+      "legal",
+      "litigation",
+      "court",
+      "judge",
+      "jury",
+      "damages",
+      "settlement"
+    ],
+    "count": 16,
+    "last_updated": "2026-12-11",
+    "updated_by": "engineering@company.com",
+    "source": "Legal terminology + claims domain knowledge",
+    "review_cadence": "semi-annual"
+  }
+}

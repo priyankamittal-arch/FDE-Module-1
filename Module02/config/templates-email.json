@@ -1,0 +1,145 @@
+{
+  "version": "1.0",
+  "channel": "email",
+  "last_updated": "2026-12-11",
+  "owned_by": "Communications + Legal team",
+  "note": "All templates require legal_approved = true before deployment. Template content should not be modified without Legal re-approval.",
+  "templates": {
+    "auto_minor_ack": {
+      "trigger": "AUTO_* + LOW severity",
+      "tone": "Straightforward, reassuring",
+      "severity_hours": 48,
+      "required_fields": [
+        "claimant_name",
+        "claim_id",
+        "adjuster_name",
+        "adjuster_contact",
+        "expected_contact_hours"
+      ],
+      "optional_fields": [
+        "missing_information",
+        "deductible"
+      ],
+      "template": "Dear {{claimant_name}},\n\nThank you for reporting your claim (#{{claim_id}}). We appreciate you choosing us.\n\nYour claim has been assigned to {{adjuster_name}}, who will contact you within {{expected_contact_hours}} hours at {{adjuster_contact}}.\n\nIn the meantime, if you have questions, please don't hesitate to reach out.\n\nBest regards,\nClaims Team",
+      "last_updated": "2026-02-01",
+      "updated_by": "communications@company.com",
+      "legal_approved": true,
+      "legal_approved_by": "legal@company.com",
+      "legal_approved_date": "2026-02-01"
+    },
+    "auto_standard_ack": {
+      "trigger": "AUTO_* + MEDIUM severity",
+      "tone": "Professional, attentive",
+      "severity_hours": 24,
+      "required_fields": [
+        "claimant_name",
+        "claim_id",
+        "adjuster_name",
+        "adjuster_contact",
+        "expected_contact_hours"
+      ],
+      "optional_fields": [
+        "missing_information",
+        "deductible",
+        "next_steps"
+      ],
+      "template": "Dear {{claimant_name}},\n\nThank you for reporting your automobile claim (#{{claim_id}}).\n\nWe understand this may be stressful. {{adjuster_name}} is your dedicated adjuster and will contact you within {{expected_contact_hours}} hours at {{adjuster_contact}} to discuss next steps.\n\nPlease have your policy number and incident details available when they call.\n\nWarm regards,\nClaims Team",
+      "last_updated": "2026-02-15",
+      "updated_by": "communications@company.com",
+      "legal_approved": true,
+      "legal_approved_by": "legal@company.com",
+      "legal_approved_date": "2026-02-15"
+    },
+    "property_damage_ack": {
+      "trigger": "WATER_DAMAGE, FIRE_DAMAGE + LOW/MEDIUM severity",
+      "tone": "Empathetic, supportive",
+      "severity_hours": 24,
+      "required_fields": [
+        "claimant_name",
+        "claim_id",
+        "adjuster_name",
+        "adjuster_contact",
+        "expected_contact_hours"
+      ],
+      "optional_fields": [
+        "missing_information",
+        "mitigation_advice"
+      ],
+      "template": "Dear {{claimant_name}},\n\nWe are truly sorry to hear about your property damage claim (#{{claim_id}}). We're here to help.\n\n{{adjuster_name}} will reach out within {{expected_contact_hours}} hours at {{adjuster_contact}} to begin the assessment and get you the support you need.\n\nIf you need immediate assistance or mitigation resources, please call our emergency line.\n\nWith care,\nClaims Team",
+      "last_updated": "2026-03-01",
+      "updated_by": "communications@company.com",
+      "legal_approved": true,
+      "legal_approved_by": "legal@company.com",
+      "legal_approved_date": "2026-03-01"
+    },
+    "theft_vandalism_ack": {
+      "trigger": "THEFT_*, VANDALISM_* + LOW/MEDIUM severity",
+      "tone": "Professional, action-oriented",
+      "severity_hours": 24,
+      "required_fields": [
+        "claimant_name",
+        "claim_id",
+        "adjuster_name",
+        "adjuster_contact",
+        "expected_contact_hours"
+      ],
+      "optional_fields": [
+        "missing_information",
+        "police_report_number"
+      ],
+      "template": "Dear {{claimant_name}},\n\nThank you for reporting your claim (#{{claim_id}}). We take these matters seriously.\n\n{{adjuster_name}} will contact you within {{expected_contact_hours}} hours at {{adjuster_contact}} to investigate and expedite your claim.\n\nIf you have filed a police report, please have that number available.\n\nBest regards,\nClaims Team",
+      "last_updated": "2026-02-20",
+      "updated_by": "communications@company.com",
+      "legal_approved": true,
+      "legal_approved_by": "legal@company.com",
+      "legal_approved_date": "2026-02-20"
+    },
+    "general_ack": {
+      "trigger": "Other categories + LOW/MEDIUM severity",
+      "tone": "Professional, neutral",
+      "severity_hours": 48,
+      "required_fields": [
+        "claimant_name",
+        "claim_id",
+        "adjuster_name",
+        "adjuster_contact",
+        "expected_contact_hours"
+      ],
+      "optional_fields": [
+        "missing_information",
+        "category_note"
+      ],
+      "template": "Dear {{claimant_name}},\n\nThank you for submitting your claim (#{{claim_id}}).\n\n{{adjuster_name}} has been assigned to your case and will contact you within {{expected_contact_hours}} hours at {{adjuster_contact}}.\n\nWe appreciate your patience as we work through the details.\n\nBest regards,\nClaims Team",
+      "last_updated": "2026-02-01",
+      "updated_by": "communications@company.com",
+      "legal_approved": true,
+      "legal_approved_by": "legal@company.com",
+      "legal_approved_date": "2026-02-01"
+    },
+    "high_injury_draft": {
+      "trigger": "Any category + HIGH or injury keywords",
+      "tone": "Urgent, compassionate",
+      "severity_hours": 2,
+      "required_fields": [
+        "claimant_name",
+        "claim_id",
+        "adjuster_name",
+        "adjuster_contact",
+        "expected_contact_hours"
+      ],
+      "optional_fields": [
+        "emergency_resources",
+        "medical_note"
+      ],
+      "template": "Dear {{claimant_name}},\n\nWe received your claim (#{{claim_id}}) and want you to know we're taking this very seriously.\n\nGiven the circumstances, {{adjuster_name}} is personally overseeing your case and will contact you within {{expected_contact_hours}} hours at {{adjuster_contact}}.\n\nIf you need immediate assistance or medical resources, please let us know right away.\n\nOur thoughts are with you.\nClaims Team",
+      "approval_required": true,
+      "approval_state_transition": "ACK_HELD",
+      "specialist_edit_scope": "Contact information, timeframes, and optional fields only. Core narrative may not be edited without Legal re-approval.",
+      "last_updated": "2026-02-10",
+      "updated_by": "communications@company.com",
+      "legal_approved": true,
+      "legal_approved_by": "legal@company.com",
+      "legal_approved_date": "2026-02-10"
+    }
+  }
+}

@@ -44,11 +44,11 @@ Downstream payouts, financial settlements, fraud investigation, policy underwrit
 | Specialist base hourly wage | $25/hr | Case-facts baseline |
 | Benefits & overhead loaded rate | +40% | Standard insurance industry (benefits, payroll tax, workspace, tools) |
 | **Fully-loaded specialist cost** | **$35/hr** | $25 + 40% |
-| LLM/API cost per claim | $1.00–$1.50 | Agent-specification.md decision-logic complexity estimate |
+| LLM/API cost per claim | $0.30–$0.50 | Pragmatic range (prior estimate was 2–3x overestimated). Validate in pilot. |
 | Average specialist review time (escalated claims, post-automation) | 15 min | **Target** (M-3b): Set conservatively to allow capacity headroom. Current manual triage is 22 min/claim; specialists reviewing escalated-only claims target 15 min (25% faster due to AI pre-work). Baseline will be measured in shadow mode. |
 | Average triage time (current manual, pre-automation) | 22 min | Current baseline from supervisor time study |
 | **Authoritative escalation rate (specialist review required)** | **40%** | Re-estimated components: (1) HIGH severity 12%  + (2) COVERAGE_AMBIGUOUS 5%  + (3) POLICY_FAILED 3%  + (4) DUPLICATE_HELD 2%  + (5) Other holds 18% [CLASSIFICATION_HELD ~6% + INTAKE_HELD ~6%  + ESCALATED_SEVERITY ~3% (HIGH candidate from D-4) + ROUTING_HELD/FAILED ~3% (no eligible adjuster)] = **40% total escalation; 60% STP target** |
-| **Configuration files defined & finalized** | **4 files TBD** | **⏳ MUST COMPLETE BEFORE GO-LIVE:** (1) `config/keywords-severity.json` (Underwriting) + 200-claim validation, (2) `config/keywords-exclusions.json` (Underwriting), (3) `config/templates-email.json`, `templates-sms.json`, `templates-ivr.json` (Communications + Legal approval). See agent-specification.md Appendix A for format/ownership. |
+| **Configuration files defined & finalized** | **6 files** | **✅ DEFINED:** (1) `config/keywords-severity.json` (Underwriting) + 200-claim validation, (2) `config/keywords-exclusions.json` (Underwriting), (3) `config/templates-email.json` (Communications + Legal), (4) `config/extraction-schema.json` (Engineering), (5) `config/routing-rules.json` (Claims Ops), (6) `config/coverage-rules.json` (Underwriting). See agent-specification.md Integration contracts for format/ownership. |
 
 ---
 
@@ -94,21 +94,16 @@ Downstream payouts, financial settlements, fraud investigation, policy underwrit
 
 ### B. Automation Cost vs. Residual HITL Labor Cost
 
-**Annual LLM/API cost** (from agent-specification.md estimates): 
-- 300 claims/day × 365 days = 109,500 claims/year
-- Estimated cost per claim: $1.00–$1.50 (extraction, policy lookup, coverage validation, severity classification, routing decision)
-- **Annual LLM cost: $109,500 – $164,250**
-
 **Current manual cost (pre-automation, 100% triage):**
 - 110 hrs/day × $35/hr fully-loaded ($25/hr base from case-facts + 40% benefits per standard insurance industry) × 250 working days
 - **Annual cost: $962,500**
 
 **Post-automation cost (at M-4 target: 60% STP, 40% escalation):**
 
-*LLM/API annual cost:*
+*LLM/API annual cost (pragmatic range):*
 - 300 claims/day × 365 days = 109,500 claims/year
-- Cost per claim: $1.00–$1.50 (extraction, policy lookup, coverage, severity, routing)
-- **LLM annual cost: $109,500–$164,250**
+- Estimated cost per claim: $0.30–$0.50 (extraction, policy lookup, coverage, severity, routing)
+- **Annual LLM cost: $32,850–$54,750**
 
 *Residual HITL labor (escalated claims only):*
 - Escalated claims: 40% of 109,500 = 43,800 claims/year
@@ -116,22 +111,55 @@ Downstream payouts, financial settlements, fraud investigation, policy underwrit
 - Hours/year: 10,950 hours
 - Fully-loaded cost: 10,950 hrs × $35/hr = **$383,250/year**
 
-*Total post-automation cost:*
-- LLM: $109,500–$164,250
-- Residual HITL: $383,250
-- **Total: $492,750–$547,500/year**
+*Build & deployment cost (one-time):*
+- Low estimate: $100,000 (vendor quotes + internal labor)
+- High estimate: $180,000 (high-complexity build assumptions)
+- **Range: $100,000–$180,000**
 
-**Net savings (year 1):**
+*Annual maintenance (ongoing, Year 2+):*
+- Estimated 15–25% of build cost
+- **Range: $15,000–$45,000/year**
+
+*Total post-automation cost (Year 1):*
+- LLM: $32,850–$54,750
+- Residual HITL: $383,250
+- Build (one-time): $100,000–$180,000
+- **Year 1 total: $516,100–$618,000**
+
+*Total post-automation cost (Year 2+, steady-state):*
+- LLM: $32,850–$54,750
+- Residual HITL: $383,250
+- Maintenance: $15,000–$45,000
+- **Annual total: $431,100–$483,000**
+
+**Net savings (Year 1):**
 - Current (pre-automation): $962,500
-- Post-automation: $492,750–$547,500
-- **Annual savings: $415,000–$469,750** (~43–49% labor cost reduction)
-- Payback period on $45K build cost: **~1.2 weeks** (highly favorable)
+- Post-automation Year 1: $516,100–$618,000
+- **Year 1 savings: $344,500–$446,400**
+
+**Net savings (Year 2+, steady-state):**
+- Current (pre-automation): $962,500
+- Post-automation annual: $431,100–$483,000
+- **Annual savings: $479,500–$531,400** (~50–55% labor cost reduction)
+
+**Payback period:**
+- Conservative case: $180K build ÷ $344.5K Year 1 savings = **6.2 months**
+- Mid-range: $140K average build ÷ $395K Year 1 savings = **4.3 months**
+- Optimistic case: $100K build ÷ $446K Year 1 savings = **2.7 months**
+- **Target: Break-even in 4–6 months; payback well within 12 months**
+
+**⚠️ VALIDATION CHECKPOINTS BEFORE PRODUCTION:**
+- Pilot must validate actual LLM cost per extraction (measure 100 claims minimum). Prior estimate was 2–3x overestimated.
+- Pilot must measure actual escalation rate. If >50%, review threshold configuration before scale.
+- Pilot must measure specialist review time (target: ≤15 min per escalation). If consistently >20 min, payback extends beyond 12 months.
+- Do not proceed to production until pilot validates all three metrics within acceptable ranges.
 
 ---
 
 ### C. Build & Deployment Cost
-One-off cost: $45,000 (assumed per C-18).
-Payback: ~1.7 months (annual savings $319K).
+One-off cost: $100,000–$180,000 (vendor quotes + internal estimate).
+Payback: 2.7–6.2 months depending on pilot results.
+Proceed to production only if pilot validates payback within 12 months.
 
 ---
 
