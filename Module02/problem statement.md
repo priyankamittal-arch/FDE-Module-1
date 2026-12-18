@@ -16,7 +16,7 @@ The issues encountered are as beloe
 ## The problem, from Insurance Company's side 
 
 
-- **Volume vs capacity:** The claims team receives 300 FNOL reports daily. With 12 specialists working 8 hrs a day and an average handling time of 22 minutes per claim, the team's theoretical maximum capacity is approximately 262 claims per day—meaning the operation runs consistently above 100% utilization. There is no buffer for complexity spikes, staff absences, or volume surges. 
+- **Volume vs capacity:** The claims team receives average of 300 FNOL reports daily. With 12 specialists working 8 hrs a day and an average handling time of 22 minutes per claim, the team's theoretical maximum capacity is approximately 262 claims per day—meaning the operation runs consistently above 100% utilization. There is no buffer for complexity spikes, staff absences, or volume surges. 
 
 True Capacity vs. Demand calculations based on 100% utlisation vs 85% sustainable utilisation combined for 12 specialists
 | Metric                     | Theoretical Max (100% Util.) | Sustainable Target (85% Util.) |
