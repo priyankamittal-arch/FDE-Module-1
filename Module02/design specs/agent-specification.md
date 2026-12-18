@@ -6,7 +6,7 @@
 
 **In scope:** intake & normalisation, policy lookup, coverage validation, severity classification, duplicate detection, adjuster routing (automated assignment for LOW/MEDIUM; candidate proposal for HIGH), acknowledgment generation, escalation to specialist
 
-**Out of scope:** HIGH acknowledgment communication (human-led, Deliverable 2 #12), coverage denial communication (escalated to denial workflow owner — typically Legal/Underwriting), adjuster claim handling post-assignment, fraud detection, payment authorization, SLA clock management (plain automation), email ingestion & transcript formatting (plain automation), audit logging (plain automation).
+**Out of scope:** HIGH acknowledgment communication (human-led, Deliverable 2 #12), coverage denial communication (escalated to denial workflow owner — typically Legal/Underwriting), adjuster claim handling post-assignment, fraud detection, payment authorization,Speacialist queue management, SLA clock management (plain automation), email ingestion & transcript formatting (plain automation), audit logging (plain automation).
 
 ---
 
@@ -147,13 +147,11 @@ Extract from unstructured input: `policy_number`, `claimant_name`, `incident_dat
 
 **Extraction confidence (structural, not model-judged):**
 
-| Signal | Confidence |
-|--------|------------|
-| Web form field populated | 1.0 |
-| Regex match on known pattern (policy number format, date format, phone number) | 0.95 |
-| Single unambiguous extraction from unstructured text | 0.85 |
-| Multiple candidate extractions or ambiguous context | 0.70 |
-| No extraction possible | 0.0 |
+web form field = 1.0;
+regex match on known pattern = 0.95;
+LLM extraction with single candidate = 0.85;
+LLM extraction with multiple candidates = 0.70;
+no extraction = 0.0.
 
 Confidence < 0.85 on any required field → escalate to relevant hold state.
 Confidence scores are deterministic from extraction method, not model self-assessment.
@@ -221,6 +219,8 @@ Adding categories requires Underwriting sign-off and exclusion keyword mapping.
 | `damage_category` in [BODILY_INJURY, PROPERTY_DAMAGE_LIABILITY] | HIGH candidate | Category rule |
 | `estimated_amount` missing or null | ESCALATE | Cannot classify without amount |
 
+Keyword matching is case-insensitive, whole-word only (bounded by whitespace or punctuation). Stemming is not applied. Negation detection is not applied — 'no injury' still matches 'injury' and escalates.
+
 **No sentiment analysis. No LLM judgment on severity.** 
 Keywords match or they don't. Amount exists or it doesn't. 
 Missing amount always escalates — agent never infers severity from narrative tone.
@@ -237,6 +237,7 @@ Runs after D-4 (severity known).
 **"Open claim" definition:** An open claim is either:
 - A CRM claim record (created after ROUTED transition) that has not been closed, cancelled, denied, or merged — i.e., any active claim record in the CRM system
 - A local reservation `{policy_id, damage_category, incident_date, source_report_id, status: PENDING}` created by this agent and not yet converted to a CRM record or cancelled
+-An open CRM claim has status in [CREATED, ASSIGNED, IN_PROGRESS, PENDING_INFO]. Claims with status [CLOSED, DENIED, MERGED, CANCELLED] are not open.
 
 Reservations count as open for all D-5 decisions until they transition to a CRM record or are explicitly cancelled. (CRM claim statuses are owned by the CRM system; this spec defines when claims are created but not the full CRM lifecycle.)
 
@@ -316,7 +317,8 @@ Owned by: Claims Ops + Engineering
 2. Match template by: `damage_category_family` + `severity` → `template_id`
 3. Populate `required_fields` from `FNOLReport`
 4. If any `required_field` missing → fail generation, escalate
-5. Queue for send (LOW/MEDIUM) or hold for approval (HIGH)
+5. Populate 'recipient_email' from PAS
+6. Queue for send (LOW/MEDIUM) or hold for approval (HIGH)
 
 **Template contract (required in every template):**
 - `claimant_name`, `claim_id`, `adjuster_name`, `adjuster_contact`
@@ -656,7 +658,7 @@ The following assumptions anchor the design. Each assumption is explained in det
 | A-5 | Adjuster workload endpoint reflects real-time open claim count | U-5 | High |
 | A-6 | Mold sublimit and vacancy exclusion language is consistent across policy types | U-6 | High |
 | A-7 | Phone transcripts arrive within 5 minutes of call completion | U-7 | Medium |
-| A-8 | Specialist queue SLA & prioritization (FIFO, severity, deadline, surge handling) | U-16 | High |
+| A-8 | Specialist queue is CRM feature that has associated SLA & prioritization (FIFO, severity, deadline, surge handling) | U-16 | High |
 | A-9 | Concurrent duplicate detection: first claim wins, second marked DUPLICATE_HELD | U-17 | High |
 | A-10 | Specialist can edit draft acknowledgments within defined scope (fields/tone/free-form) | U-18 | Medium |
 | A-11 | Evidence versioning: immutability rules, retention period, deletion rules | U-19 | Medium |

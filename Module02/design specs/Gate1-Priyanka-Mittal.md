@@ -42,7 +42,7 @@ Downstream payouts, financial settlements, fraud investigation, policy underwrit
 
 | Assumption | Value | Source |
 |-----------|-------|--------|
-| Specialist base hourly wage | $25/hr | Case-facts baseline |
+| Specialist refers to Claims Specialist and they get a base hourly wage | $25/hr | Case-facts baseline |
 | Benefits & overhead loaded rate | +40% | Standard insurance industry (benefits, payroll tax, workspace, tools) |
 | **Fully-loaded specialist cost** | **$35/hr** | $25 + 40% |
 | LLM/API cost per claim | $0.30–$0.50 | Pragmatic range (prior estimate was 2–3x overestimated). Validate in pilot. |
@@ -71,7 +71,7 @@ Downstream payouts, financial settlements, fraud investigation, policy underwrit
 
 * M-1 & M-5 (SLA Breach Rate & Acknowledgment Speed): Come from system timestamps that already exist (email gateways, web form logs, CRM creation queues) — re-derivable for the last 90 days before go-live; no new instrumentation needed.
 * M-2 (Routing Error Rate): Today's 18% error rate is based on internal QA audit samples and informal tallies. Before target agreement, the baseline is re-measured using the same monthly blind re-review method used for ongoing tracking, so target and baseline share one exact measurement technique.
-* M-3a & M-3b (STP vs. Escalated Handling Time): STP claims incur minimal human time (auto-routed, documented, no specialist review). Escalated claims require active specialist review (average 15-20 min per Deliverable 2). The 22-minute baseline is a blended average across all claims. During build, a one-week time-motion study will separate STP and escalated paths to establish independent baselines for M-3a and M-3b; M-3 blended target is set once the STP/escalation rate is empirically measured. If STP rate materially differs from M-4's 50-60% assumption, baselines are re-cut before sign-off.
+* M-3a & M-3b (STP vs. Escalated Handling Time): STP claims incur minimal human time (auto-routed, documented, no specialist review). Escalated claims require active specialist review and will be prioritised (average 15-20 min per Deliverable 2). The 22-minute baseline is a blended average across all claims. During build, a one-week time-motion study will separate STP and escalated paths to establish independent baselines for M-3a and M-3b; M-3 blended target is set once the STP/escalation rate is empirically measured. If STP rate materially differs from M-4's 50-60% assumption, baselines are re-cut before sign-off.
 * M-4 (Human-in-the-Loop Coverage): Today's baseline of 300 claims consuming 110 hours/day is based on high-level operational estimates and self-reported timesheets. Before target agreement, the baseline is re-measured using continuous automated ingestion logging combined with a 2-week active time-motion study across all claim tiers, ensuring target setting and ongoing tracking share the exact same empirical measurement technique.
 
 ## Business case 

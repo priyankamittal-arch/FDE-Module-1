@@ -21,6 +21,7 @@ Levels used (the three Week 1 levels): **FA** = fully agentic · **AL** = agent-
 | 12 | **SLA clock management & escalation alerts** | **Plain automation — not an agent** | Timer triggered at FNOL receipt; alerts generated at threshold intervals (30 min remaining, 15 min remaining, SLA breached). Zero judgment, zero generation needed. Building an agent for this would be engineering overhead; a scheduled job and notification rule does it. Flagged so nobody pads the agent's scope with it. |
 | 13 | **Email ingestion & transcript formatting** | **Plain automation — not an agent** | Email parsing (extract body, attachments, metadata), phone transcript retrieval from existing transcription service, web form JSON normalization. Deterministic transformation, no interpretation. Same reasoning as #12. |
 | 14 | **Audit logging & state persistence** | **Plain automation — not an agent** | Every state transition, every agent decision, every human override logged with timestamp, actor, and payload. Compliance requirement, not intelligence requirement. Fully codified, no judgment. |
+| 15 | Specialist queue routing — assign escalations to available specialists | FA | Rule-based: FIFO within priority, auto-promote near SLA deadline, return to queue on timeout. No judgment required. |
 
 ## The boundary, in one sentence
 

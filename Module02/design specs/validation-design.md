@@ -42,6 +42,7 @@ Email with policy number HO-2847561, "minor fender bender yesterday, dent on rea
 | F3 | LLM returns out-of-enum category | Schema validation rejects → `CLASSIFICATION_HELD` → specialist confirms | Alert team if malformed rate > 2%/day |
 | F4 | Adjuster workload data stale (cache TTL > 10 min) | Use stale workload data with `WORKLOAD_STALE` flag; if no cache exists → `ROUTING_FAILED` | Specialist assigns; next workload refresh (10 min TTL) resets cache |
 | F5 | Email transcript delayed > 30 min from receipt | Queue claim locally; process when transcript arrives; flag `TRANSCRIPT_DELAYED` for SLA tracking | Monitor for systematic delays; escalate claims flagged `TRANSCRIPT_DELAYED` to specialist for review |
+| F6 | Specialist queue unavailable | Write to escalation_fallback table; background job retries every 60s | Alert ops if fallback depth > 10; manual processing until queue recovers |
 
 ---
 
@@ -70,7 +71,7 @@ Dangerous quiet failures: **under-severity** (agent classifies HIGH as MEDIUM or
 |------|----------|
 | Severity accuracy | ≥ 95% exact tier agreement (agent vs specialist blind review); zero instances of agent scoring claim as MEDIUM/LOW when specialist scores HIGH |
 | Coverage accuracy | ≥ 98% agreement on auto-confirmed claims (no coverage exclusions missed) |
-| Routing accuracy | ≥ 90% agreement on adjuster specialization match |
+| Routing accuracy | ≥ 95% agreement on adjuster specialization match |
 | Duplicate detection | 0 false merges (zero claims incorrectly combined into one) |
 | Latency | p95 < 90s from email receipt to ack sent (happy path only; E1–E10 excluded) |
 | Idempotency | Stored intent ID allows safe replay of ack send without duplicate emails; verified in sandbox after CRM outage simulation |
